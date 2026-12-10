@@ -50,7 +50,7 @@ class LoginController extends Controller
         ]);
 
         // Intentar autenticar al usuario
-        if (Auth::attempt($credentials)) {
+        if (Auth::attempt($credentials + ['merged_into' => null])) {
             // Regenerar sesión para evitar ataques de fijación de sesión
             $request->session()->regenerate();
             return redirect()->intended($this->redirectTo);

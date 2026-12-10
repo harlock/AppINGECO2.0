@@ -88,7 +88,7 @@
                         </thead>
                         <tbody id="tablaNombres">
                         @foreach($Artic as $articu)
-                        <tr class="rounded-xl {{$articu->estado == 0 ? "bg-gray-100" : ($articu->estado == 1 ? "bg-green-100" : ($articu->estado == 2 ? "bg-red-100" : ($articu->estado == 5 ? 'bg-blue-100' : "bg-yellow-100")))}}">
+                        <tr class="rounded-xl">
                             <td class="text-center">
                                 {{$loop->index+1}}
                             </td>
@@ -105,17 +105,7 @@
                                 {{$articu->modalidad}}
                             </td>
                             <td class="text-center">
-                                @if($articu->estado == 0)
-                                <i class="bi bi-bookmark-dash-fill"></i> Sin revisar
-                                @elseif($articu->estado == 1)
-                                <i class="bi bi-bookmark-check-fill"></i> Aceptado
-                                @elseif($articu->estado == 2)
-                                    <i class="bi bi-bookmark-x-fill"></i> Rechazado
-                                @elseif($articu->estado == 5)
-                                    <i class="bi bi-bookmark-star-fill"></i> Aceptado condicionado
-                                @else
-                                <i class="bi bi-bookmark-dash-fill"></i> En proceso de revisión
-                                @endif
+                                <x-article-status :state="$articu->estado" />
                             </td>
 
 

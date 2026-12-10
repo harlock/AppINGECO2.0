@@ -2,6 +2,7 @@
     <div class="modal-dialog">
         <form action="{{route ("registro.revisor",$usuario->id)}}" method="POST">
             @csrf
+        <input type="hidden" name="role" value="4">
             @method("PUT")
             <div class="modal-content">
                 <div class="modal-header">

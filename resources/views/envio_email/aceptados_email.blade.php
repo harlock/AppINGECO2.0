@@ -147,7 +147,7 @@
 
         <div class="message">
             <p>¡Felicidades por la aprobación de su artículo para publicación!</p>
-            <p>Le recordamos que debe cargar la carta de cesión de derechos en el sistema, conforme a los requisitos de la revista donde registró su artículo.</p>
+            <p><strong>Pendiente: revisión de la carta de cesión de derechos.</strong> Cargue en INGECO la carta firmada con los datos completos de todos los autores. El árbitro deberá aprobarla antes de que pueda enviar el comprobante de pago.</p>
         </div>
     </div>
 

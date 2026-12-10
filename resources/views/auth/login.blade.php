@@ -41,7 +41,7 @@
                                     </div>
                                     <div class="input-group">
                                         <input id="password" type="password" placeholder="Contraseña" class="form-control @error('password') is-invalid @enderror" name="password" required autocomplete="current-password">
-                                        <button type="button" class="btn btn-outline-secondary" id="togglePassword">
+                                        <button type="button" class="btn btn-outline-secondary" id="togglePassword" aria-label="Mostrar contraseña" aria-pressed="false">
                                             <i class="fa fa-eye" id="passwordIcon"></i>
                                         </button>
                                     </div>
@@ -56,7 +56,6 @@
                                         @if (Route::has('password.request'))
                                             <a href="{{ route('password.request') }}" class="small text-muted">¿Olvidaste tu contraseña?</a>
                                         @endif
-                                        <label class="form-label" for="password">{{ __('Contraseña') }}</label>
                                     </div>
                                 </div>
 
@@ -69,6 +68,8 @@
                                         togglePassword.addEventListener('click', function () {
                                             const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
                                             passwordInput.setAttribute('type', type);
+                                            togglePassword.setAttribute('aria-pressed', String(type === 'text'));
+                                            togglePassword.setAttribute('aria-label', type === 'text' ? 'Ocultar contraseña' : 'Mostrar contraseña');
                                             passwordIcon.classList.toggle('fa-eye');
                                             passwordIcon.classList.toggle('fa-eye-slash');
                                         });

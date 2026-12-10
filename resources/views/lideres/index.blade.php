@@ -1,143 +1,78 @@
 @extends('layouts.app')
 
 @section('content')
-
-    <div class="row mx-20">
-        <div class="col bg-blue-800 rounded-lg justify-content-center">
-            <h3 class="justify-content-center alert d-flex text-white">
-                Asignación de revisores
-            </h3>
-        </div>
+<link rel="stylesheet" href="{{ asset('css/article-forms.css') }}">
+<div class="container article-workspace mesa-workspace py-4 py-md-5">
+    <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
+        <h1 class="h2">Asignación de revisores</h1>
+        <a class="btn btn-outline-primary" href="{{ route('vista.artic.rev') }}">Seguimiento de mesa</a>
     </div>
-
-    <div class="row justify-content-center mt-4">
-        <div class="col-10">
-            <div class="card">
-                <div class="row">
-                    <div class="col-6">
-                        <div class="card-body">
-                            <h5 class="card-title alert alert-primary">Lista de revisores</h5>
-                            <ul class="list-group">
-                                @foreach($usuarios as $usuario)
-                                    <li class="list-group-item">
-                                        {{$usuario->name}} {{$usuario->ap_paterno}} {{$usuario->ap_materno}}
-                                        <button type="button" class="btn btn-outline-info float-end" data-bs-toggle="modal" data-bs-target="#modal{{$usuario->id}}">
-                                            <i class="bi bi-plus-square-fill"></i> Asignar artículo
-                                        </button>
-                                        @include("lideres.modal_asigna_autor")
-                                        @include("lideres.modal_delete_revisor")
-                                    </li>
-                                @endforeach
-                            </ul>
-                        </div>
-                    </div>
-                    <div class="col-6">
-                        <div class="card-body">
-                            <h5 class="card-title alert alert-primary">Revisores asignados</h5>
-                            <div class="mb-3">
-                                <input type="text" class="form-control" id="searchAssigned" placeholder="Buscar revisor o artículo...">
-                            </div>
-                            <ul class="list-group" id="assignedList">
-                                @foreach($lista_revisores->groupBy('nombreRevisores') as $nombreRevisor => $articulos)
-                                    <li class="list-group-item revisor-item">
-                                        <h4>
-                                            <span style="color: #313278; font-size: 1.3rem;">Revisor: </span>
-                                            <span class="revisor-name" style="color: #5356dd; font-size: 1.3rem;">{{ $nombreRevisor }}</span>
-                                        </h4>
-                                        <ul class="list-group mt-2">
-                                            @foreach($articulos as $revisor)
-                                                <li class="list-group-item" style="background: #f6f6f6">
-                                                    <div class="articulo-titulo">{{ $revisor->titulo }}</div>
-                                                    @php
-                                                        $estado = $revisor->estado;
-                                                        $disableButton = !in_array($estado, [0, 4]); // Deshabilita si el estado no es 0 o 4
-                                                    @endphp
-                                                    <button type="button" class="btn btn-outline-danger mt-2"
-                                                            data-bs-toggle="modal"
-                                                            data-bs-target="#modaldelete{{$revisor->id}}"
-                                                            @if($disableButton) disabled @endif>
-                                                        <i class="bi bi-trash-fill"></i> Eliminar del artículo
-                                                    </button>
-                                                </li>
-
-                                                @include("lideres.modal_delete_revisor_articulo", ['revisor' => $revisor])
-                                            @endforeach
-                                        </ul>
-                                    </li>
-                                @endforeach
-                            </ul>
-                        </div>
-                    </div>
+    @include('components.operation-feedback')
+    <h2 class="h5">Artículos por asignar</h2>
+    @forelse ($unassigned as $article)
+        @php($eligible = $reviewers->reject(fn ($reviewer) => (int) $reviewer->id === (int) $article->id_user))
+        <article class="article-panel mb-2">
+            <div class="mesa-article-assignment">
+                <div>
+                    <h3 class="h6">{{ $article->titulo }}</h3>
+                    <p class="text-muted mb-0">Expediente {{ $article->id_articulo }} · {{ $article->created_at?->format('d/m/Y') }}</p>
                 </div>
+                @if ($eligible->isNotEmpty())
+                    <form method="POST" action="{{ route('lideres.store') }}" class="mesa-assign-form">
+                        @csrf
+                        <input type="hidden" name="id_articulo" value="{{ $article->id_articulo }}">
+                        <label for="reviewer-{{ $article->id_articulo }}">Árbitro
+                        <select id="reviewer-{{ $article->id_articulo }}" name="id" class="form-select" required>
+                            <option value="">Selecciona revisor</option>
+                            @foreach ($eligible as $reviewer)
+                                <option value="{{ $reviewer->id }}">{{ $reviewer->name }} {{ $reviewer->ap_paterno }}</option>
+                            @endforeach
+                        </select>
+                        </label>
+                        <button class="btn btn-primary">Asignar árbitro</button>
+                    </form>
+                @else
+                    <p class="text-muted mb-0">No hay revisores elegibles en la mesa.</p>
+                @endif
             </div>
-        </div>
+        </article>
+    @empty
+        <p class="border rounded bg-white p-3">No hay artículos pendientes de asignar.</p>
+    @endforelse
+    {{ $unassigned->appends(['asignaciones' => $assignments->currentPage()])->links() }}
+
+    <h2 class="h5 mt-4">Asignaciones vigentes</h2>
+    <div class="table-responsive bg-white border rounded">
+        <table class="table align-middle mb-0">
+            <thead><tr><th>Artículo</th><th>Revisor</th><th>Estado</th><th>Seguimiento</th><th></th></tr></thead>
+            <tbody>
+                @forelse ($assignments as $assignment)
+                    <tr>
+                        <td>{{ $assignment->titulo }}</td>
+                        <td>{{ $assignment->name }} {{ $assignment->ap_paterno }}</td>
+                        <td><x-article-status :state="$assignment->estado" /></td>
+                        <td class="small">
+                            @if ($assignment->assigned_at && $assignment->article_updated_at)
+                                Asignado hace {{ \Illuminate\Support\Carbon::parse($assignment->assigned_at)->diffInDays(now()) }} días<br>
+                                {{ \Illuminate\Support\Carbon::parse($assignment->article_updated_at)->diffInDays(now()) }} días sin cambios
+                            @endif
+                        </td>
+                        <td>
+                            @if (in_array((int) $assignment->estado, [3, 4], true))
+                                <form method="POST" action="{{ route('rev.artic.delete', $assignment->id) }}" onsubmit="return confirm('¿Retirar la asignación?')">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button class="btn btn-sm btn-outline-danger">Retirar</button>
+                                </form>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="p-3">No hay asignaciones en esta mesa.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
     </div>
-
-    @push("scripts")
-        <script type="text/javascript">
-            document.addEventListener('DOMContentLoaded', function () {
-                const searchInput = document.getElementById('searchAssigned');
-                const assignedList = document.getElementById('assignedList');
-                const listItems = Array.from(assignedList.querySelectorAll('.revisor-item'));
-
-                searchInput.addEventListener('keyup', function () {
-                    const filter = this.value;
-                    let matchedItems = [];
-                    let otherItems = [];
-
-                    listItems.forEach(function (item) {
-                        let revisorName = item.querySelector('.revisor-name').textContent;
-                        let articuloTitulos = item.querySelectorAll('.articulo-titulo');
-                        let regex = new RegExp(filter, 'gi');
-                        let matched = false;
-
-                        if (revisorName.match(regex)) {
-                            matched = true;
-                            item.querySelector('.revisor-name').innerHTML = revisorName.replace(regex, function (matchedText) {
-                                return `<span class="highlight">${matchedText}</span>`;
-                            });
-                        } else {
-                            item.querySelector('.revisor-name').innerHTML = revisorName;
-                        }
-
-                        articuloTitulos.forEach(function (titleElem) {
-                            let articuloTitulo = titleElem.textContent;
-                            if (articuloTitulo.match(regex)) {
-                                matched = true;
-                                titleElem.innerHTML = articuloTitulo.replace(regex, function (matchedText) {
-                                    return `<span class="highlight">${matchedText}</span>`;
-                                });
-                            } else {
-                                titleElem.innerHTML = articuloTitulo;
-                            }
-                        });
-
-                        if (matched) {
-                            matchedItems.push(item);
-                        } else {
-                            otherItems.push(item);
-                        }
-                    });
-
-                    assignedList.innerHTML = '';
-                    matchedItems.concat(otherItems).forEach(function (item) {
-                        assignedList.appendChild(item);
-                    });
-
-                    if (filter === '') {
-                        assignedList.innerHTML = '';
-                        listItems.forEach(function (item) {
-                            assignedList.appendChild(item);
-                        });
-                    }
-                });
-            });
-        </script>
-
-        <style>
-            .highlight {
-                background-color: yellow;
-            }
-        </style>
-    @endpush
+    {{ $assignments->appends(['pendientes' => $unassigned->currentPage()])->links() }}
+</div>
 @endsection

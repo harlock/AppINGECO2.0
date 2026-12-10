@@ -1,136 +1,72 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="container">
-        <h1 class="mb-4">Actualizar Archivos de Artículos</h1>
-        <div class="p-3 mb-3 bg-secondary bg-opacity-10 border-start border-5 border-secondary rounded">
-            <p class="lead mb-0">
-                <strong>Artículos "Sin revisar":</strong> Puedes actualizar <strong>el archivo del artículo</strong> y <strong>el archivo antiplagio</strong>.
-            </p>
+<link rel="stylesheet" href="{{ asset('css/article-forms.css') }}">
+<div class="container article-workspace py-4 py-md-5">
+    <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
+        <div>
+            <h1 class="h2 mb-2">Actualizar archivos</h1>
+            <p class="text-muted mb-0">Puedes actualizar los documentos hasta la primera asignación a un evaluador.</p>
         </div>
-
-        <div class="p-3 mb-3 bg-primary bg-opacity-10 border-start border-5 border-primary rounded">
-            <p class="lead mb-0 text-dark">
-                <strong>Artículos "En proceso de revisión"</strong> o <strong>"Aceptados condicionados":</strong> Solo puedes actualizar <strong>el archivo antiplagio</strong>.
-            </p>
-        </div>
-
-        <div class="p-3 mb-3 bg-warning bg-opacity-10 border-start border-5 border-warning rounded">
-            <p class="lead mb-0">
-                Esto último debe hacerse únicamente si tu revisor lo solicita.
-                No actualices el archivo antiplagio si no es necesario.
-                Para actualizar tu archivo de artículo, usa la sección <strong>"Artículos Enviados"</strong>.
-            </p>
-        </div>
-
-
-        @if(session('success'))
-            <div class="alert alert-success alert-dismissible fade show" role="alert">
-                {{ session('success') }}
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-            </div>
-        @endif
-        @if(session('error'))
-            <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                {{ session('error') }}
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-            </div>
-        @endif
-
-        @if($Artic->isEmpty())
-            <div class="alert alert-info">
-                No tienes artículos disponibles para actualizar según su estado actual.
-            </div>
-        @else
-            <div class="row">
-                @foreach($Artic as $articulo)
-                    <div class="col-md-6">
-                        <div class="card mb-4 shadow-sm">
-                            <div class="card-header bg-primary text-white">
-                                <h5 class="mb-0">{{ $articulo->titulo }}</h5>
-                            </div>
-                            <div class="card-body">
-                                <p><strong>Estado:</strong>
-                                    @if($articulo->estado == 0)
-                                        Sin revisar
-                                    @elseif($articulo->estado == 4)
-                                        Revisión líder
-                                    @elseif($articulo->estado == 5)
-                                        Aceptado condicionado
-                                    @else
-                                        Otro
-                                    @endif
-                                </p>
-
-                                <!-- Archivo Artículo Actual -->
-                                <div class="mb-3">
-                                    <strong>Archivo Artículo Actual:</strong>
-                                    @if($articulo->archivo)
-                                        <a href="{{ route('art.download', $articulo->id_articulo) }}" class="btn btn-sm btn-outline-primary" target="_blank">
-                                            <i class="bi bi-download"></i> Descargar (.doc/.docx)
-                                        </a>
-                                    @else
-                                        <span class="text-muted">No subido</span>
-                                    @endif
-                                </div>
-
-                                <!-- Archivo Antiplagio Actual -->
-                                <div class="mb-3">
-                                    <strong>Archivo Antiplagio Actual:</strong>
-                                    @if($articulo->archivo_plagio)
-                                        <a href="{{ route('art.downloadPlagio', $articulo->id_articulo) }}" class="btn btn-sm btn-outline-primary" target="_blank">
-                                            <i class="bi bi-download"></i> Descargar (PDF)
-                                        </a>
-                                    @else
-                                        <span class="text-muted">No subido</span>
-                                    @endif
-                                </div>
-
-                                <!-- Formulario para actualizar -->
-                                @if(in_array($articulo->estado, [0, 4, 5]))
-                                    <form action="{{ route('enviar_articulo.updateFiles', $articulo->id_articulo) }}" method="POST" enctype="multipart/form-data">
-                                        @csrf
-                                        @method('PUT')
-
-
-                                            <!-- Solo estado 0 puede actualizar el artículo -->
-                                            <div class="mb-3">
-                                                <label for="articulo_{{ $articulo->id_articulo }}" class="form-label">
-                                                    <strong>Nuevo Archivo Artículo</strong> (Word .doc/.docx, máx. 5MB)
-                                                </label>
-                                                <input type="file" name="articulo" id="articulo_{{ $articulo->id_articulo }}" class="form-control" accept=".doc,.docx">
-                                                @error('articulo')
-                                                <span class="text-danger">{{ $message }}</span>
-                                                @enderror
-                                            </div>
-
-
-                                        <!-- Todos los estados permiten actualizar antiplagio -->
-                                        <div class="mb-3">
-                                            <label for="antiplagio_{{ $articulo->id_articulo }}" class="form-label">
-                                                <strong>Nuevo Archivo Antiplagio</strong> (PDF, máx. 5MB)
-                                            </label>
-                                            <input type="file" name="antiplagio" id="antiplagio_{{ $articulo->id_articulo }}" class="form-control" accept=".pdf">
-                                            @error('antiplagio')
-                                            <span class="text-danger">{{ $message }}</span>
-                                            @enderror
-                                        </div>
-
-                                        <button type="submit" class="btn btn-primary w-100">
-                                            <i class="bi bi-upload"></i> Actualizar Archivos Seleccionados
-                                        </button>
-                                    </form>
-                                @endif
-
-                            </div>
-                        </div>
-                    </div>
-                @endforeach
-            </div>
-        @endif
+        <a class="btn btn-outline-primary align-self-start" href="{{ route('show.art') }}">Mis expedientes</a>
     </div>
-@endsection
+    @include('components.operation-feedback')
 
-@section('scripts')
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    @forelse ($articles as $article)
+        @php($id = $article->id_articulo)
+        <article class="article-panel mb-3">
+            <div>
+                <h2 class="h5 mb-1">{{ $article->titulo }}</h2>
+                <p class="text-muted">Expediente {{ $id }} · {{ $article->mesas?->descripcion ?? 'Sin área' }}</p>
+                <h3 class="h6">Archivos vigentes</h3>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @if ($article->archivo)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.download', $id) }}">Artículo</a>
+                    @endif
+                    @if ($article->archivo_plagio)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.downloadPlagio', $id) }}">Reporte de similitud 1</a>
+                    @endif
+                    @foreach ($article->supplementalSimilarityIds() as $report)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.downloadExtraSimilarity', [$id, $report]) }}">Reporte de similitud {{ $loop->iteration + 1 }}</a>
+                    @endforeach
+                    @if ($article->declaratoria_ia)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.downloadAiDeclaration', $id) }}">Declaratoria de IA</a>
+                    @else
+                        <span class="badge bg-warning text-dark align-self-center">Falta la declaratoria de IA</span>
+                    @endif
+                </div>
+
+                <form class="border-top pt-3" method="POST" enctype="multipart/form-data" action="{{ route('enviar_articulo.updateFiles', $id) }}">
+                    @csrf
+                    @method('PUT')
+                    <h3 class="h6 article-section-title">Seleccionar archivos nuevos</h3>
+                    <div class="row g-3">
+                        <div class="col-md-4"><label class="article-upload"><strong>Reemplazar artículo</strong>
+                            <input class="form-control" name="articulo" type="file" accept=".doc,.docx" data-inline-file-preview="update-article-{{ $id }}">
+                            <span class="form-text">Word, hasta 10 MB.</span>
+                        </label></div>
+                        <div class="col-md-4"><label class="article-upload"><strong>Cargar reportes de similitud</strong>
+                            <input class="form-control" name="antiplagio[]" type="file" accept=".pdf" multiple data-inline-file-preview="update-similarity-{{ $id }}">
+                            <span class="form-text">Hasta 10 PDF de 5 MB cada uno. La selección reemplaza los reportes vigentes.</span>
+                        </label></div>
+                        <div class="col-md-4"><label class="article-upload"><strong>Cargar declaratoria de IA</strong>
+                            <input class="form-control" name="declaratoria_ia" type="file" accept=".pdf"
+                                data-inline-file-preview="update-ai-{{ $id }}" @required(!$article->declaratoria_ia)>
+                            <span class="form-text">PDF de hasta 5 MB. {{ $article->declaratoria_ia ? 'Ya tienes una declaratoria cargada.' : 'Debes adjuntarla para guardar.' }}</span>
+                        </label></div>
+                    </div>
+                    <div class="article-file-preview" id="update-article-{{ $id }}" aria-live="polite"></div>
+                    <div class="article-file-preview" id="update-similarity-{{ $id }}" aria-live="polite"></div>
+                    <div class="article-file-preview" id="update-ai-{{ $id }}" aria-live="polite"></div>
+                    <div class="article-actions d-sm-flex justify-content-sm-end">
+                        <button class="btn btn-primary">Revisar y guardar archivos</button>
+                    </div>
+                </form>
+            </div>
+        </article>
+    @empty
+        <p class="border rounded bg-white p-4">No tienes expedientes con archivos editables.</p>
+    @endforelse
+    {{ $articles->links() }}
+</div>
 @endsection

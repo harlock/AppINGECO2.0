@@ -1,0 +1,110 @@
+.admin-layout {
+    background: #f5f7fa;
+    min-height: 100vh;
+}
+
+.admin-main {
+    min-width: 0;
+}
+
+.admin-sidebar {
+    background: #fff;
+    color: #24364c;
+    border-bottom: 1px solid #e1e8f0;
+    padding: 1rem 1.15rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-sidebar-brand {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .45rem .8rem;
+    margin-bottom: .85rem;
+}
+
+.admin-sidebar-brand a {
+    color: #16355d;
+    font-weight: 800;
+    text-decoration: none;
+    letter-spacing: .04em;
+}
+
+.admin-sidebar-brand span,
+.admin-sidebar-heading {
+    color: #53677f;
+    font-size: .82rem;
+}
+
+.admin-sidebar-menu > summary {
+    cursor: pointer;
+    color: #16355d;
+    font-weight: 650;
+}
+
+.admin-sidebar-heading {
+    margin: .85rem 0 .3rem;
+    font-weight: 700;
+}
+
+.admin-sidebar-links ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.admin-sidebar-links a {
+    display: block;
+    color: #24364c;
+    padding: .42rem .55rem;
+    border-radius: .35rem;
+    text-decoration: none;
+}
+
+.admin-sidebar-links a:hover,
+.admin-sidebar-links a[aria-current="page"] {
+    color: #143e74;
+    background: #eaf2fc;
+}
+
+.admin-sidebar-links a[aria-current="page"] {
+    font-weight: 750;
+    box-shadow: inset 3px 0 #3168a9;
+}
+
+.admin-sidebar-account {
+    border-top: 1px solid #e1e8f0;
+    margin-top: 1rem;
+    padding-top: .8rem;
+}
+
+@media (min-width: 1024px) {
+    .admin-layout {
+        display: grid;
+        grid-template-columns: 15rem minmax(0, 1fr);
+    }
+
+    .admin-sidebar {
+        position: sticky;
+        top: 0;
+        max-height: 100vh;
+        overflow-y: auto;
+        align-self: start;
+        border-bottom: 0;
+        border-right: 1px solid #e1e8f0;
+    }
+
+    .admin-sidebar-menu > summary {
+        display: none;
+    }
+}
+
+.admin-sidebar-disabled {
+    display: block;
+    padding: .42rem .55rem;
+    color: #53677f;
+}
+
+.admin-sidebar-disabled small {
+    display: block;
+}

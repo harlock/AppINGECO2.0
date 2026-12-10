@@ -15,7 +15,7 @@ class AutorAccesMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if(auth()->user()->user_type==3)
+        if(auth()->user()->activeRole()==3)
             return $next($request);
         else
             return redirect("/home");

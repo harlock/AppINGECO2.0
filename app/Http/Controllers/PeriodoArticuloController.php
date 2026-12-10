@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\PeriodoArticulo;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PeriodoArticuloController extends Controller
 {
@@ -20,8 +22,8 @@ class PeriodoArticuloController extends Controller
      */
     public function create()
     {
-        $periodos = PeriodoArticulo::all(); // Obtener todos los periodos de artículo
-        return view('periodos.create', compact('periodos')); // Pasar $periodos a la vista
+        $periodos = PeriodoArticulo::latest('fecha_inicio')->get();
+        return view('periodos.create', compact('periodos'));
     }
 
     /**
@@ -29,26 +31,7 @@ class PeriodoArticuloController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
-            'fecha_inicio' => 'required|date',
-            'fecha_fin'    => 'required|date|after:fecha_inicio',
-        ]);
-
-        // Comprobar solapamiento de periodos
-        $periodoSolapado = PeriodoArticulo::where(function ($query) use ($request) {
-            $query->where('fecha_inicio', '<=', $request->fecha_fin)
-                ->where('fecha_fin', '>=', $request->fecha_inicio);
-        })->exists();
-
-        if ($periodoSolapado) {
-            return redirect()->route('periodos.create')
-                ->with('error', 'Las fechas del periodo se solapan con un periodo existente.');
-        }
-
-        $periodo = new PeriodoArticulo;
-        $periodo->fecha_inicio = $request->fecha_inicio;
-        $periodo->fecha_fin = $request->fecha_fin;
-        $periodo->save();
+        $this->guardarPeriodo($request);
 
         return redirect()->route('periodos.create')
             ->with('success', 'Periodo de artículo creado exitosamente.');
@@ -76,30 +59,31 @@ class PeriodoArticuloController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        $request->validate([
-            'fecha_inicio' => 'required|date',
-            'fecha_fin'    => 'required|date|after:fecha_inicio',
-        ]);
-
-        // Comprobar solapamiento de periodos
-        $periodoSolapado = PeriodoArticulo::where('id_periodo', '!=', $id)
-            ->where(function ($query) use ($request) {
-                $query->where('fecha_inicio', '<=', $request->fecha_fin)
-                    ->where('fecha_fin', '>=', $request->fecha_inicio);
-            })->exists();
-
-        if ($periodoSolapado) {
-            return redirect()->route('periodos.edit', $id)
-                ->with('error', 'Las fechas del periodo se solapan con un periodo existente.');
-        }
-
-        $periodo = PeriodoArticulo::findOrFail($id);
-        $periodo->fecha_inicio = $request->fecha_inicio;
-        $periodo->fecha_fin = $request->fecha_fin;
-        $periodo->save();
+        $this->guardarPeriodo($request, (int) $id);
 
         return redirect()->route('periodos.create')
             ->with('success', 'Periodo de artículo actualizado exitosamente.');
+    }
+
+    private function guardarPeriodo(Request $request, ?int $id = null): void
+    {
+        $dates = $request->validate([
+            'fecha_inicio' => 'required|date_format:Y-m-d',
+            'fecha_fin' => 'required|date_format:Y-m-d|after_or_equal:fecha_inicio',
+        ]);
+
+        DB::transaction(function () use ($id, $dates) {
+            $overlap = PeriodoArticulo::where('fecha_inicio', '<=', $dates['fecha_fin'])
+                ->where('fecha_fin', '>=', $dates['fecha_inicio'])
+                ->when($id !== null, fn ($query) => $query->where('id_periodo', '!=', $id))
+                ->lockForUpdate()->first();
+            if ($overlap) {
+                throw ValidationException::withMessages(['fecha_inicio' => 'Las fechas se solapan con un periodo existente.']);
+            }
+
+            $period = $id === null ? new PeriodoArticulo() : PeriodoArticulo::lockForUpdate()->findOrFail($id);
+            $period->fill($dates)->save();
+        }, 3);
     }
 
     /**

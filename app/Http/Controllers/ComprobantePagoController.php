@@ -2,162 +2,100 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Models\Articulo;
 use App\Models\ComprobantePago;
-use Illuminate\Support\Facades\Session;
+use App\Support\ExpedienteFiles;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class ComprobantePagoController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
-    {
-        //
-    }
-
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
-
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
-        //dd($request->all());
-        // Validación inicial
-        $request->validate([
-            'id_user' => 'required',
-            'id_articulo' => 'required',
-            'comprobante' => 'required|mimes:pdf|max:5120',
+        $data = $request->validate([
+            'id_articulo' => 'required|integer',
+            'comprobante' => 'required|file|mimes:pdf|max:5120',
             'referencia' => 'required|string|max:255',
             'factura' => 'required|boolean',
-            'constancia_fiscal' => 'nullable|mimes:pdf|max:5120',
-        ], [
-            'id_user.required' => 'El campo usuario es obligatorio.',
-            'id_articulo.required' => 'El campo artículo es obligatorio.',
-            'comprobante.required' => 'Debe subir un comprobante de pago.',
-            'comprobante.mimes' => 'El comprobante de pago debe ser un archivo PDF.',
-            'comprobante.max' => 'El tamaño máximo permitido para el comprobante de pago es 5MB.',
-            'referencia.required' => 'Debe ingresar la referencia de pago.',
-            'referencia.string' => 'La referencia debe ser texto.',
-            'referencia.max' => 'La referencia no debe exceder los 255 caracteres.',
-            'factura.required' => 'Debe seleccionar si requiere factura o no la requiere.',
-            'factura.boolean' => 'El campo factura debe ser verdadero o falso.',
-            'constancia_fiscal.mimes' => 'La constancia fiscal debe ser un archivo PDF.',
-            'constancia_fiscal.max' => 'El tamaño máximo permitido para la constancia fiscal es 5MB.',
+            'constancia_fiscal' => 'required_if:factura,1|nullable|file|mimes:pdf|max:5120',
         ]);
 
-        // Validación adicional para 'constancia_fiscal' si 'factura' es 1
-        if ($request->factura == 1) {
-            $request->validate([
-                'constancia_fiscal' => 'required|mimes:pdf|max:20482',
-            ], [
-                'constancia_fiscal.required' => 'Debe subir la constancia de situación fiscal cuando selecciona "Sí" en factura.',
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $data) {
+            $article = Articulo::where('id_user', $request->user()->id)
+                ->lockForUpdate()->findOrFail($data['id_articulo']);
+            if ((int) $article->estado !== 1 || (int) $article->ultimaCarta?->estado !== 1) {
+                throw ValidationException::withMessages(['comprobante' => 'Para enviar el pago, el artículo y su carta de derechos deben estar aceptados.']);
+            }
+
+            $payment = ComprobantePago::forArticle($article->id_articulo);
+            if ($payment && $payment->estadoActual() !== ComprobantePago::RETURNED) {
+                throw ValidationException::withMessages(['comprobante' => 'Ya existe un pago pendiente o validado para este artículo.']);
+            }
+
+            $payment ??= new ComprobantePago();
+            $payment->fill([
+                'id_user' => $request->user()->id,
+                'id_articulo' => $article->id_articulo,
+                'comprobante' => $files->store($request->file('comprobante'), 'pagos'),
+                'referencia' => $data['referencia'],
+                'factura' => (bool) $data['factura'],
+                'constancia_fiscal' => $data['factura'] ? $files->store($request->file('constancia_fiscal'), 'constancias') : null,
+                'estado_pago' => ComprobantePago::PENDING,
+                'observacion' => null,
+                'primera_factura' => null,
+                'segunda_factura' => null,
             ]);
-        }
+            $payment->deleted_at = null;
+            $payment->save();
+        });
 
-        // Buscar el comprobante existente
-        $comprobante = ComprobantePago::where('id_articulo', $request->id_articulo)->first();
-
-        if ($comprobante) {
-            // Si el comprobante ya existe, actualiza los campos
-            $comprobante->comprobante = $request->file('comprobante')->store('comprobantes', 'public');
-            $comprobante->referencia = $request->referencia;
-            $comprobante->factura = $request->factura;
-            if ($request->factura == 1 && $request->hasFile('constancia_fiscal')) {
-                $comprobante->constancia_fiscal = $request->file('constancia_fiscal')->store('constancias', 'public');
-            }
-            $comprobante->estado_pago = 2; // Establece el estado de pago a 2 "PROCESO DE REVISIÓN"
-            $comprobante->observacion = null;
-            $comprobante->deleted_at = null; // Asegurarse de que el comprobante no esté marcado como eliminado
-            $comprobante->save();
-        } else {
-            // Si el comprobante no existe, crea uno nuevo
-            $comprobante = new ComprobantePago();
-            $comprobante->id_user = $request->id_user;
-            $comprobante->id_articulo = $request->id_articulo;
-            $comprobante->comprobante = $request->file('comprobante')->store('comprobantes', 'public');
-            $comprobante->referencia = $request->referencia;
-            $comprobante->factura = $request->factura;
-            if ($request->factura == 1 && $request->hasFile('constancia_fiscal')) {
-                $comprobante->constancia_fiscal = $request->file('constancia_fiscal')->store('constancias', 'public');
-            }
-            $comprobante->estado_pago = 2; // Establece el estado de pago a 2 "PROCESO DE REVISIÓN"
-            $comprobante->save();
-        }
-
-        Session::flash('success', 'Se han enviado los comprobantes de pago');
-        return redirect()->back();
+        return back()->with('success', 'Comprobante enviado a revisión.');
     }
 
-    public function updateFacturas(Request $request, $id_comprobante)
+    public function requestInvoice(Request $request, int $article)
     {
-        //dd($request->all());
-        // Validar los archivos
+        $request->validate(['constancia_fiscal' => 'required|file|mimes:pdf|max:5120']);
+
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $article) {
+            $record = Articulo::where('id_user', $request->user()->id)->lockForUpdate()->findOrFail($article);
+            $payment = ComprobantePago::forArticle($record->id_articulo);
+            if ((int) $record->estado !== 1 || !$payment
+                || !in_array($payment->estadoActual(), [ComprobantePago::PENDING, ComprobantePago::APPROVED], true)) {
+                throw ValidationException::withMessages(['constancia_fiscal' => 'Se requiere un comprobante pendiente o validado para solicitar factura.']);
+            }
+
+            if (!$payment->factura) {
+                $payment->update([
+                    'factura' => 1,
+                    'constancia_fiscal' => $files->store($request->file('constancia_fiscal'), 'constancias'),
+                ]);
+            }
+        });
+
+        return back()->with('success', 'Solicitud de factura registrada.');
+    }
+
+    public function updateFacturas(Request $request, int $id_comprobante)
+    {
         $request->validate([
-            'primera_factura' => 'required|mimes:xml|max:2048',
-            'segunda_factura' => 'required|mimes:pdf|max:2048',
+            'primera_factura' => 'required|file|mimes:xml|max:2048',
+            'segunda_factura' => 'required|file|mimes:pdf|max:2048',
         ]);
+        $payment = ComprobantePago::findOrFail($id_comprobante);
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $payment) {
+            Articulo::lockForUpdate()->findOrFail($payment->id_articulo);
+            $current = ComprobantePago::forArticle($payment->id_articulo);
+            if ($current?->id_comprobante !== $payment->id_comprobante
+                || $current->estadoActual() !== ComprobantePago::APPROVED || !$current->factura) {
+                throw ValidationException::withMessages(['primera_factura' => 'Se requiere un pago validado con solicitud de factura.']);
+            }
 
-        // Buscar el registro existente en la tabla comprobante_pagos
-        $comprobante = ComprobantePago::findOrFail($id_comprobante);
+            $current->update([
+                'primera_factura' => $files->store($request->file('primera_factura'), 'facturas'),
+                'segunda_factura' => $files->store($request->file('segunda_factura'), 'facturas'),
+            ]);
+        });
 
-        // Procesar y guardar los archivos
-        if ($request->hasFile('primera_factura') && $request->hasFile('segunda_factura')) {
-            // Guardar la primera factura
-            $primerInformePath = $request->file('primera_factura')->store('facturas', 'public');
-
-            // Guardar la segunda factura
-            $segundoInformePath = $request->file('segunda_factura')->store('facturas', 'public');
-
-            // Actualizar los campos primera_factura y segunda_factura en el registro existente
-            $comprobante->primera_factura = $primerInformePath;
-            $comprobante->segunda_factura = $segundoInformePath;
-            $comprobante->save();
-
-            // Redireccionar con mensaje de éxito
-            return redirect()->back()->with('success', 'Las facturas se han actualizado correctamente.');
-        }
-
-        // Manejar el caso de error
-        return redirect()->back()->with('error', 'Hubo un problema al actualizar las facturas.');
-    }
-
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
+        return back()->with('success', 'Factura XML y PDF disponibles para el autor.');
     }
 }

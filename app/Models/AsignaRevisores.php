@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Model;
 class AsignaRevisores extends Model
 {
     use HasFactory;
-    protected $primaryKey="id_";
 
     protected $fillable =[
         'id_articulo',

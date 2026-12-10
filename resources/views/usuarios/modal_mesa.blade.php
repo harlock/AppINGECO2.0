@@ -12,7 +12,7 @@
                     <div class="mb-3">
                         <label for="mesas{{$usuario->id}}" class="form-label">Mesas</label>
                         <input type="hidden" name="usuario" value="{{$usuario->id}}">
-                        <input type="hidden" name="accion" value="2">
+                        <input type="hidden" name="accion" value="4">
                         <select name="mesa"  class="form-control" id="mesas{{$usuario->id}}">
                             <option value="" selected="true" disabled="true">Selecciona un valor</option>
                         @foreach($mesas as $mesa)

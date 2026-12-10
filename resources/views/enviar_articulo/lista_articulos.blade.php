@@ -1,442 +1,168 @@
 @extends('layouts.app')
 
 @section('content')
+<link rel="stylesheet" href="{{ asset('css/article-forms.css') }}">
+<div class="container article-workspace py-4 py-md-5">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+        <h1 class="h2">Mis expedientes</h1>
+        @if ($periodoActivo)
+            <a href="{{ route('enviar_articulo.create') }}" class="btn btn-primary">Enviar artículo</a>
+        @endif
+    </div>
+    <p><a href="{{ route('withdrawals.archive') }}">Consultar artículos retirados</a></p>
+    @include('components.operation-feedback')
+    <form class="article-panel mesa-assign-form mb-4" action="{{ route('show.art') }}">
+        <input name="texto" value="{{ $texto }}" class="form-control" placeholder="Busca por título" aria-label="Título">
+        <button class="btn btn-outline-primary">Buscar</button>
+    </form>
 
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.js"></script>
-
-    <div class="row justify-content-center mt-4">
-        <div class="col-12">
-
-            <h3 class="justify-content-center alert bg-blue-800 d-flex text-white mb-5">
-                Artículos enviados
-            </h3>
-
-            @if($errors->any())
-                <div class="alert alert-danger">
-                    <ul>
-                        @foreach ($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
+    @forelse ($articulos as $article)
+        @php
+            $state = (int) $article->estado;
+            $rights = $article->ultimaCarta;
+            $payment = $article->pago;
+            $paymentState = $payment?->estadoActual();
+        @endphp
+        <article class="article-panel mb-3">
+            <div>
+                <div class="d-flex flex-wrap justify-content-between gap-2">
+                    <div>
+                        <h2 class="h5 mb-1">{{ $article->titulo }}</h2>
+                        <p class="text-muted">Expediente {{ $article->id_articulo }}
+                            · {{ $article->mesas?->descripcion ?? 'Sin mesa' }}
+                            · {{ $article->created_at?->format('d/m/Y') }}</p>
+                    </div>
+                    <x-article-status :state="$state" class="align-self-start" />
                 </div>
-            @endif
-
-            @if(session('error'))
-                <div class="alert alert-danger">
-                    {{ session('error') }}
+                @include('enviar_articulo.avance')
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @foreach ([
+                        'archivo' => ['art.download', 'Artículo'],
+                        'archivo_plagio' => ['art.downloadPlagio', 'Reporte de similitud'],
+                        'archivo_evaluacion' => ['art.downloadEvaluacion', 'Dictamen'],
+                        'carta_aceptacion' => ['art.downloadCarta', 'Carta de aceptación'],
+                        'carta_rechazo' => ['art.downloadRejectionLetter', 'Carta de rechazo'],
+                    ] as $field => [$route, $label])
+                        @if ($article->$field)
+                            <a class="btn btn-sm btn-outline-primary" href="{{ route($route, $article) }}">{{ $label }}</a>
+                        @endif
+                    @endforeach
+                    @if ($article->declaratoria_ia)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.downloadAiDeclaration', $article) }}">Declaratoria de IA</a>
+                    @endif
+                    @foreach ($article->supplementalSimilarityIds() as $report)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.downloadExtraSimilarity', [$article, $report]) }}">Reporte de similitud {{ $loop->iteration + 1 }}</a>
+                    @endforeach
+                    @if ($rights?->archivo_derecho)
+                        <a class="btn btn-sm btn-outline-primary" href="{{ route('art.downloadArchivoDerecho', $article) }}">Carta de derechos</a>
+                    @endif
                 </div>
-            @endif
 
-            <div class="table-responsive bg-white border rounded-lg mt-4 p-3 shadow-sm tab-pane fade show active" id="home" role="tabpanel" aria-labelledby="home-tab">
-                <table class="table table-bordered">
-                    <thead class="table-light">
-                    <tr>
-                        <th class="text-center">Estado</th>
-                        <th class="text-center">Revista</th>
-                        <th class="text-center">Título del Artículo</th>
-                        <th class="text-center">Modalidad</th>
-                        <th class="text-center">Archivos</th>
-                        <th class="text-center">Mesa Asignada</th>
-                        <th class="text-center">Carta de Cesión de Derechos</th>
-                        <th class="text-center">Comprobante de Pago</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    @foreach ($articulos as $articulo)
-                        <tr class="{{ $articulo->estado == 0 ? 'bg-gray-100' : ($articulo->estado == 1 ? 'bg-green-100' : ($articulo->estado == 2 ? 'bg-red-100' : ($articulo->estado == 5 ? 'bg-blue-100' : 'bg-yellow-100'))) }}">
-                            <td class="text-center">
-                                @if($articulo->estado == 0)
-                                    <i class="bi bi-bookmark-dash-fill"></i> Sin revisar
-                                @elseif($articulo->estado == 1)
-                                    <i class="bi bi-bookmark-check-fill"></i> Aceptado
-                                @elseif($articulo->estado == 2)
-                                    <i class="bi bi-bookmark-x-fill"></i> Rechazado
-                                @elseif($articulo->estado == 5)
-                                    <i class="bi bi-bookmark-star-fill"></i> Aceptado condicionado
-                                @else
-                                    <i class="bi bi-bookmark-dash-fill"></i> En proceso de revisión
-                                @endif
-                            </td>
-                            <td class="text-center">{{ $articulo->revista }}</td>
-                            <td class="text-wrap text-break">{{ $articulo->titulo }}</td>
-                            <td class="text-center">{{ $articulo->modalidad }}</td>
-                            <td class="text-center">
-                                @if($articulo->estado == 5)
-                                    <a class="btn btn-primary d-block mb-2" href="{{ route('art.download', $articulo->id_articulo) }}">
-                                        <i class="bi bi-file-earmark-text-fill"></i> Artículo Reenviado
-                                    </a>
-                                @else
-                                    <a class="btn btn-primary d-block mb-2" href="{{ route('art.download', $articulo->id_articulo) }}">
-                                        <i class="bi bi-file-earmark-text-fill"></i> Artículo
-                                    </a>
-                                @endif
+                @if ($state === 5)
+                    <h3 class="h6">Enviar versión corregida</h3>
+                    <p class="text-muted">Consulta el dictamen antes de adjuntar la nueva versión. El artículo original se conserva.</p>
+                    <form method="POST" enctype="multipart/form-data" action="{{ route('art.submitRevision', $article) }}" class="mesa-assign-form">
+                        @csrf
+                        <input type="file" name="revision" class="form-control" accept=".doc,.docx" aria-label="Artículo corregido en Word" required>
+                        <button class="btn btn-primary">Revisar y reenviar</button>
+                    </form>
+                @elseif ($state === 1)
+                    @if (!$rights || (int) $rights->estado === 2)
+                        <h3 class="h6">{{ $rights ? 'Corrige tu carta de derechos' : 'Envía tu carta de derechos' }}</h3>
+                        @if ($rights?->mensaje)
+                            <p>{{ $rights->mensaje }}</p>
+                        @endif
+                        <form method="POST" enctype="multipart/form-data" action="{{ route('archivos_derechos.store') }}" data-document-reminder="Verifica que la carta de derechos esté firmada y que incluya los datos completos de todos los autores." class="mesa-assign-form">
+                            @csrf
+                            <input type="hidden" name="id_articulo" value="{{ $article->id_articulo }}">
+                            <input type="file" class="form-control" name="archivo_derecho" accept=".pdf" aria-label="Carta de derechos en PDF" data-inline-file-preview="rights-preview-{{ $article->id_articulo }}" required>
+                            <button class="btn btn-primary">Revisar carta</button>
+                        </form>
+                        <div id="rights-preview-{{ $article->id_articulo }}" aria-live="polite"></div>
+                    @elseif ((int) $rights->estado === 1 && (!$payment || $paymentState === 0))
+                        <details @if ($payment) open @endif>
+                            <summary>{{ $payment ? 'Corrige el comprobante de pago' : 'Envía el comprobante de pago' }}</summary>
+                            @if ($payment?->observacion)
+                                <p class="mt-2">{{ $payment->observacion }}</p>
+                            @endif
+                            <form method="POST" action="{{ route('comprobantes.store') }}" enctype="multipart/form-data" class="row g-2 mt-1">
+                                @csrf
+                                <input type="hidden" name="id_articulo" value="{{ $article->id_articulo }}">
+                                <label class="col-md-6">Referencia
+                                    <input name="referencia" value="{{ $payment?->referencia }}" maxlength="255" class="form-control" required>
+                                </label>
+                                <label class="col-md-6">Comprobante PDF
+                                    <input type="file" name="comprobante" accept=".pdf" class="form-control" required>
+                                </label>
+                                <label class="col-md-6">¿Necesitas factura?
+                                    <select name="factura" class="form-select">
+                                        <option value="0" @selected(!$payment?->factura)>No</option>
+                                        <option value="1" @selected($payment?->factura)>Sí</option>
+                                    </select>
+                                </label>
+                                <label class="col-md-6">Constancia fiscal PDF (obligatoria para facturar)
+                                    <input type="file" name="constancia_fiscal" accept=".pdf" class="form-control">
+                                </label>
+                                <div><button class="btn btn-primary">Enviar comprobante</button></div>
+                            </form>
+                        </details>
+                    @elseif ((int) $rights->estado === 1)
+                        @if (!$payment->factura)
+                            <details class="mt-2">
+                                <summary>Solicitar factura</summary>
+                                <form method="POST" action="{{ route('facturas.solicitar', $article) }}" enctype="multipart/form-data" class="mesa-assign-form mt-2">
+                                    @csrf
+                                    <label>Constancia fiscal en PDF
+                                        <input type="file" class="form-control" name="constancia_fiscal" accept=".pdf" required>
+                                    </label>
+                                    <button class="btn btn-primary">Enviar solicitud</button>
+                                </form>
+                            </details>
+                        @elseif ($paymentState === 2)
+                            <p class="mb-0">Factura solicitada. El comprobante está pendiente de validación.</p>
+                        @else
+                            @if (!$payment->primera_factura || !$payment->segunda_factura)
+                                <p class="mb-0">La factura solicitada está pendiente.</p>
+                            @endif
+                            @if ($payment->primera_factura)
+                                <a class="btn btn-sm btn-outline-primary" href="{{ route('contadores.downloadFactura1', $article) }}">Factura XML</a>
+                            @endif
+                            @if ($payment->segunda_factura)
+                                <a class="btn btn-sm btn-outline-primary" href="{{ route('contadores.downloadFactura2', $article) }}">Factura PDF</a>
+                            @endif
+                        @endif
+                    @endif
+                @elseif (in_array($state, [0, \App\Models\Articulo::FILE_CORRECTION], true) && !$article->archivos_bloqueados)
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="{{ route('actualizar_archivos') }}" class="btn btn-sm btn-outline-primary">Actualizar archivos</a>
 
-                                <a class="btn btn-primary  d-block mb-2" href="{{ route('art.downloadPlagio', $articulo->id_articulo) }}">
-                                    <i class="bi bi-shield-lock-fill"></i> Antiplagio
-                                </a>
-
-                                @if(!empty($articulo->carta_aceptacion))
-                                    <a class="btn btn-primary d-block" href="{{ route('art.downloadCarta', $articulo->id_articulo) }}">
-                                        <i class="bi bi-file-earmark-check-fill"></i> Carta Aceptación
-                                    </a>
-                                @endif
-
-                                @if($articulo->estado == 2)
-                                    <a class="btn btn-primary d-block mb-2" href="{{ route('art.downloadEvaluacion', $articulo->id_articulo) }}">
-                                        <i class="bi bi-file-earmark-pdf-fill"></i> Carta Rechazo
-                                    </a>
-                                @endif
-
-                                @if($articulo->estado == 5)
-                                   {{-- @if($articulo->fecha_reenvio == $articulo->updated_at)
-                                        <button type="button" class="btn btn-warning mb-2" disabled>
-                                            Artículo reenviado <i class="fa fa-check"></i>
-                                        </button>
-                                    @else
-                                        <button type="button" class="btn btn-danger mb-2" data-bs-toggle="modal" data-bs-target="#archivoModal-{{ $articulo->id_articulo }}" title="Cargar Archivo">
-                                            Reenviar Artículo <i class="fa fa-file"></i>
-                                        </button>
-                                    @endif
-                                    --}}
-                                        <button type="button" class="btn btn-danger mb-2" data-bs-toggle="modal" data-bs-target="#archivoModal-{{ $articulo->id_articulo }}" title="Cargar Archivo">
-                                            Reenviar Artículo <i class="fa fa-file"></i>
-                                        </button>
-                                @endif
-
-                            </td>
-                            <td class="text-wrap text-break">{{ $articulo->descripcion }}</td>
-                            <td class="text-center">
-                                @if($articulo->estado == 1)
-                                    @php
-                                        $archivoDerecho = App\Models\ArchivosDerechos::where('id_articulo', $articulo->id_articulo)->first();
-                                    @endphp
-
-                                    @if($archivoDerecho)
-                                        @if($archivoDerecho->estado == 1)
-                                            <!-- Si el archivo de derechos está aceptado -->
-                                            <button type="button" class="btn btn-success mb-2" disabled>
-                                                Carta Aceptada
-                                            </button>
-                                        @elseif($archivoDerecho->estado == 2)
-                                            <!-- Si el archivo de derechos fue rechazado -->
-                                            <button type="button" class="btn btn-warning mb-2" data-bs-toggle="modal" data-bs-target="#reenviarDerechoModal{{ $articulo->id_articulo }}">
-                                                Reenviar Carta de Derechos
-                                            </button>
-                                        @else
-                                            <!-- Si el archivo de derechos está en revisión o pendiente -->
-                                            <button type="button" class="btn btn-secondary mb-2" disabled>
-                                                Carta en Revisión
-                                            </button>
-                                        @endif
-                                    @else
-                                        <!-- Si no hay archivo de derechos -->
-                                        <button type="button" class="btn btn-info mb-2" data-bs-toggle="modal" data-bs-target="#uploadDerechoModal{{ $articulo->id_articulo }}">
-                                            Subir Carta de Derechos
-                                        </button>
-                                    @endif
-
-                                    <!-- Modal para "Subir Archivo Derecho" -->
-                                    <div class="modal fade" id="uploadDerechoModal{{ $articulo->id_articulo }}" tabindex="-1" aria-labelledby="uploadDerechoModalLabel{{ $articulo->id_articulo }}" aria-hidden="true">
-                                        <div class="modal-dialog">
-                                            <div class="modal-content">
-                                                <div class="modal-header">
-                                                    <h5 class="modal-title" id="uploadDerechoModalLabel{{ $articulo->id_articulo }}">Subir Carta de Cesión de Derecho</h5>
-                                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                                </div>
-                                                <form action="{{ route('archivos_derechos.store') }}" method="POST" enctype="multipart/form-data">
-                                                    @csrf
-                                                    <div class="modal-body">
-                                                        <input type="hidden" name="id_articulo" value="{{ $articulo->id_articulo }}">
-                                                        <div class="mb-3">
-                                                            <label for="archivo_derecho" class="form-label">Archivo Derecho (PDF)</label>
-                                                            <input type="file" class="form-control @error('archivo_derecho') is-invalid @enderror" id="archivo_derecho" name="archivo_derecho" accept="application/pdf">
-                                                            @error('archivo_derecho')
-                                                            <div class="invalid-feedback">
-                                                                {{ $message }}
-                                                            </div>
-                                                            @enderror
-                                                            <p class="mb-3">El tamaño máximo del archivo debe ser de 5MB</p>
-                                                        </div>
-                                                    </div>
-                                                    <div class="modal-footer">
-                                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                                                        <button type="submit" class="btn btn-primary">Guardar</button>
-                                                    </div>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <!-- Modal para "Reenviar Archivo Derecho" si fue rechazado -->
-                                    <div class="modal fade" id="reenviarDerechoModal{{ $articulo->id_articulo }}" tabindex="-1" aria-labelledby="reenviarDerechoModalLabel{{ $articulo->id_articulo }}" aria-hidden="true">
-                                        <div class="modal-dialog">
-                                            <div class="modal-content">
-                                                <div class="modal-header">
-                                                    <h5 class="modal-title" id="reenviarDerechoModalLabel{{ $articulo->id_articulo }}">Reenviar Archivo Derecho</h5>
-                                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                                </div>
-                                                <form action="{{ route('archivos_derechos.store') }}" method="POST" enctype="multipart/form-data">
-                                                    @csrf
-                                                    <div class="modal-body">
-                                                        <input type="hidden" name="id_articulo" value="{{ $articulo->id_articulo }}">
-                                                        <div class="mb-3">
-                                                            <label for="archivo_derecho" class="form-label">Archivo Derecho (PDF)</label>
-                                                            <input type="file" class="form-control @error('archivo_derecho') is-invalid @enderror" id="archivo_derecho" name="archivo_derecho" accept="application/pdf">
-                                                            @error('archivo_derecho')
-                                                            <div class="invalid-feedback">
-                                                                {{ $message }}
-                                                            </div>
-                                                            @enderror
-                                                            <p class="mb-3">El tamaño máximo del archivo debe ser de 5MB</p>
-                                                        </div>
-                                                        <div class="mb-3">
-                                                            <label class="form-label">Mensaje de Rechazo</label>
-                                                            <textarea class="form-control" readonly>{{ $archivoDerecho->mensaje ?? 'No hay mensaje.' }}</textarea>
-                                                        </div>
-                                                    </div>
-                                                    <div class="modal-footer">
-                                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                                                        <button type="submit" class="btn btn-primary">Reenviar</button>
-                                                    </div>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    </div>
-                                @endif
-                            </td>
-                            <td class="text-center">
-                                @php
-                                    $comprobanteExistente = App\Models\ComprobantePago::where('id_articulo', $articulo->id_articulo)->first();
-                                    $archivoDerechoAceptado = App\Models\ArchivosDerechos::where('id_articulo', $articulo->id_articulo)
-                                                                                        ->where('estado', 1)
-                                                                                        ->exists();
-                                @endphp
-
-                                @if($articulo->estado == 1)
-                                    @if($archivoDerechoAceptado)
-                                        @if($comprobanteExistente && $comprobanteExistente->estado_pago == 0)
-                                            <button type="button" class="btn btn-warning mb-2" data-bs-toggle="modal"
-                                                    data-bs-target="#comprobanteModal-{{ $articulo->id_articulo }}">
-                                                Reenviar comprobante
-                                            </button>
-                                        @elseif(!$comprobanteExistente)
-                                            <button type="button" class="btn btn-primary mb-2" data-bs-toggle="modal"
-                                                    data-bs-target="#comprobanteModal-{{ $articulo->id_articulo }}">
-                                                Agregar comprobante
-                                            </button>
-                                        @elseif($comprobanteExistente && ($comprobanteExistente->estado_pago != 0 && $comprobanteExistente->estado_pago != 1))
-                                            <button type="button" class="btn btn-secondary mb-2" disabled>
-                                                En Revisión
-                                            </button>
-                                        @else
-                                            <button type="button" class="btn btn-success mb-2" disabled>
-                                                Comprobante Aceptado
-                                            </button>
-                                        @endif
-                                    @else
-                                        <button type="button" class="btn btn-secondary mb-2" disabled>
-                                            Agregar comprobante
-                                        </button>
-                                    @endif
-
-                                    @if($comprobanteExistente)
-                                        @if($comprobanteExistente->primera_factura)
-                                            <a class="btn btn-primary d-block mb-2" href="{{ route('contadores.downloadFactura1', $articulo->id_articulo) }}">
-                                                <i class="bi bi-file-earmark-xml-fill"></i> Factura XML
-                                            </a>
-                                        @endif
-
-                                        @if($comprobanteExistente->segunda_factura)
-                                            <a class="btn btn-primary d-block mb-2" href="{{ route('contadores.downloadFactura2', $articulo->id_articulo) }}">
-                                                <i class="bi bi-file-earmark-xml-fill"></i> Factura PDF
-                                            </a>
-                                        @endif
-                                    @endif
-                                @endif
-
-                                <!-- Modal -->
-                                <div class="modal fade" id="comprobanteModal-{{ $articulo->id_articulo }}" tabindex="-1" aria-labelledby="comprobanteModalLabel" aria-hidden="true">
-                                    <div class="modal-dialog">
-                                        <div class="modal-content">
-                                            <div class="modal-header">
-                                                <h5 class="modal-title" id="comprobanteModalLabel">Agregar Comprobante de Pago</h5>
-                                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                            </div>
-
-                                            <form action="{{ route('comprobantes.store') }}" method="POST" enctype="multipart/form-data">
-                                                @csrf
-                                                <div class="modal-body">
-                                                    <input type="hidden" name="id_articulo" value="{{ $articulo->id_articulo }}">
-                                                    <input type="hidden" name="id_user" value="{{ auth()->user()->id }}">
-
-                                                    <div class="mb-3">
-                                                        <label for="comprobante" class="form-label"><strong>Comprobante de pago (PDF)</strong></label>
-                                                        <input type="file" class="form-control @error('comprobante') is-invalid @enderror" id="comprobante" name="comprobante" accept="application/pdf">
-                                                        @error('comprobante')
-                                                        <div class="invalid-feedback">
-                                                            {{ $message }}
-                                                        </div>
-                                                        @enderror
-                                                        <p class="mb-3">El tamaño máximo del archivo debe ser de 5MB</p>
-                                                    </div>
-
-                                                    <div class="mb-3">
-                                                        <label for="referencia" class="form-label"><strong>Referencia y Notas de Pago</strong></label>
-                                                        <textarea class="form-control @error('referencia') is-invalid @enderror" id="referencia" name="referencia" rows="3" maxlength="250">{{ old('referencia') }}</textarea>
-                                                        <small id="charCount" class="form-text text-muted">0/250 caracteres</small>
-                                                        @error('referencia')
-                                                        <div class="invalid-feedback">
-                                                            {{ $message }}
-                                                        </div>
-                                                        @enderror
-                                                    </div>
-
-                                                    <script>
-                                                        document.addEventListener('DOMContentLoaded', function () {
-                                                            const textarea = document.getElementById('referencia');
-                                                            const charCount = document.getElementById('charCount');
-
-                                                            textarea.addEventListener('input', function () {
-                                                                const currentLength = textarea.value.length;
-                                                                charCount.textContent = `${currentLength}/250 caracteres`;
-                                                            });
-                                                        });
-                                                    </script>
-
-
-                                                    <div class="mb-3">
-                                                        <label class="form-label"><strong>¿Requiere factura?</strong></label>
-                                                        <div>
-                                                            <div class="form-check form-check-inline">
-                                                                <input class="form-check-input @error('factura') is-invalid @enderror" type="radio" name="factura" id="factura_si_{{ $articulo->id_articulo }}" value="1" {{ old('factura') == '1' ? 'checked' : '' }}>
-                                                                <label class="form-check-label" for="factura_si_{{ $articulo->id_articulo }}">Sí</label>
-                                                            </div>
-                                                            <div class="form-check form-check-inline">
-                                                                <input class="form-check-input @error('factura') is-invalid @enderror" type="radio" name="factura" id="factura_no_{{ $articulo->id_articulo }}" value="0" {{ old('factura') == '0' ? 'checked' : '' }}>
-                                                                <label class="form-check-label" for="factura_no_{{ $articulo->id_articulo }}">No</label>
-                                                            </div>
-                                                        </div>
-                                                        @error('factura')
-                                                        <div class="invalid-feedback">
-                                                            {{ $message }}
-                                                        </div>
-                                                        @enderror
-                                                    </div>
-
-                                                    <div class="mb-3" id="constancia_fiscal_group_{{ $articulo->id_articulo }}" style="{{ old('factura') == '1' ? 'display: block;' : 'display: none;' }}">
-                                                        <label for="constancia_fiscal_{{ $articulo->id_articulo }}" class="form-label"><strong>Constancia de situación fiscal (PDF)</strong></label>
-                                                        <input type="file" class="form-control @error('constancia_fiscal') is-invalid @enderror" id="constancia_fiscal_{{ $articulo->id_articulo }}" name="constancia_fiscal" accept="application/pdf">
-                                                        @error('constancia_fiscal')
-                                                        <div class="invalid-feedback">
-                                                            {{ $message }}
-                                                        </div>
-                                                        @enderror
-                                                        <p class="mb-3">El tamaño máximo del archivo debe ser de 5MB</p>
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <label class="form-label" style="color: #e30019"><strong>Observaciones del pago por parte del contador</strong></label>
-                                                    @if($articulo->id_articulo)
-                                                        <textarea class="form-control" readonly>{{ $articulo->observacion ?? 'Sin observaciones por el momento.'}}</textarea>
-                                                    @endif
-                                                </div>
-                                                <div class="modal-footer">
-                                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                                                    <button type="submit" class="btn btn-primary">Guardar</button>
-                                                </div>
-                                            </form>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <script>
-                                    document.addEventListener('DOMContentLoaded', function() {
-                                        document.querySelectorAll('.modal').forEach((modal) => {
-                                            const articuloId = modal.id.split('-').pop(); // Extrae el ID del artículo desde el ID del modal
-                                            const facturaRadioButtons = modal.querySelectorAll('input[name="factura"]'); // Selecciona todos los radio buttons del modal actual
-                                            const constanciaFiscalGroup = document.getElementById(`constancia_fiscal_group_${articuloId}`);
-
-                                            // Función para manejar el cambio en los radio buttons
-                                            const handleFacturaChange = function(event) {
-                                                if (event.target.value === '1') {
-                                                    constanciaFiscalGroup.style.display = 'block'; // Muestra el campo si selecciona 'Sí'
-                                                } else {
-                                                    constanciaFiscalGroup.style.display = 'none'; // Oculta el campo si selecciona 'No'
-                                                }
-                                            };
-
-                                            // Asigna la función a cada radio button
-                                            facturaRadioButtons.forEach((elem) => {
-                                                elem.addEventListener('change', handleFacturaChange);
-                                            });
-
-                                            // Inicializa la visibilidad del campo cuando se carga el modal
-                                            const initialCheckedRadio = modal.querySelector('input[name="factura"]:checked');
-                                            if (initialCheckedRadio) {
-                                                handleFacturaChange({ target: initialCheckedRadio });
-                                            }
-                                        });
-                                    });
-                                </script>
-
-                            </td>
-                        </tr>
-
-                        <!-- Modal Observaciones -->
-                        <div class="modal fade" id="observacionesModal-{{ $articulo->id_articulo }}" tabindex="-1" aria-labelledby="observacionesModalLabel-{{ $articulo->id_articulo }}" aria-hidden="true">
-                            <div class="modal-dialog">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title" id="observacionesModalLabel-{{ $articulo->id_articulo }}">Observaciones del Pago</h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <div class="modal-body">
-                                        {{ $articulo->observacion }}
-                                    </div>
-                                    <div class="modal-footer">
-                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Modal Nuevo Archivo -->
-                        <div class="modal fade" id="archivoModal-{{ $articulo->id_articulo }}" tabindex="-1" aria-labelledby="archivoModalLabel-{{ $articulo->id_articulo }}" aria-hidden="true">
-                            <div class="modal-dialog">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title" id="archivoModalLabel-{{ $articulo->id_articulo }}">Cargar Archivo</h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <form action="{{ route('articulos.updateArchivo', $articulo->id_articulo) }}" method="POST" enctype="multipart/form-data">
-                                        @csrf
-                                        @method('PUT')
-                                        <div class="modal-body">
-                                            <input id="archivoNombre" type="file" name="archivo" class="form-control" placeholder="Inserte el nuevo archivo word" value="{{old("archivo")}}" accept=".doc,.docx" required>
-                                            <div id="emailHelp" class="form-text">Selecciona artículo en formato word.</div>
-                                        </div>
-                                        <div class="modal-footer">
-                                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
-                                            <button type="submit" class="btn btn-primary">Guardar</button>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
+                    </div>
+                @endif
+                @php($withdrawal = $article->latestWithdrawal())
+                @if ($withdrawal && !$withdrawal->decision)
+                    <p class="mt-3 mb-0">Solicitud de retiro pendiente de autorización.</p>
+                @elseif ($state !== \App\Models\Articulo::WITHDRAWN)
+                    @if ($withdrawal?->decision === 'rejected')
+                        <p class="mt-3 mb-0">Retiro rechazado. {{ $withdrawal->decision_reason }}</p>
+                    @endif
+                    <details class="mt-3">
+                        <summary>Solicitar retiro del expediente</summary>
+                        <form method="POST" action="{{ route('withdrawals.store', $article) }}" class="mt-2">
+                            @csrf
+                            <label class="form-label w-100">Motivo del retiro
+                                <textarea name="reason" required maxlength="500" class="form-control"></textarea>
+                            </label>
+                            <button class="btn btn-outline-danger">Enviar solicitud</button>
+                        </form>
+                    </details>
+                @else
+                    <p class="mt-3 mb-0">Retiro autorizado. {{ $withdrawal?->decision_reason }}</p>
+                @endif
             </div>
-            </td>
-            </tr>
-            @endforeach
-            </tbody>
-            </table>
-        </div>
-    </div>
-    </div>
-
-    @if(Session::has('success'))
-        <script>
-            toastr.success('{{ Session::get('success') }}')
-        </script>
-    @endif
+        </article>
+    @empty
+        <p class="border rounded bg-white p-4">No hay artículos para mostrar.</p>
+    @endforelse
+    {{ $articulos->links() }}
+</div>
 @endsection

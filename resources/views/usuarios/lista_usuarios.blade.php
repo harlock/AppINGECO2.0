@@ -1,94 +1,73 @@
 @extends('layouts.app')
 
 @section('content')
+<link rel="stylesheet" href="{{ asset('css/article-forms.css') }}">
+<div class="container article-workspace py-4 py-md-5">
+    <h1 class="h2 mb-3">Usuarios y perfiles</h1>
+    @include('components.operation-feedback')
 
-<body>
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-    <script>
-        $(document).ready(function() {
-            $('#textoBusqueda').on('input', function() {
-                var texto = $(this).val();
+    <form action="{{ route('home.users') }}" class="article-panel row g-3 mx-0 mb-4">
+        <label class="col-md">Nombre o correo
+            <input name="texto" value="{{ $texto }}" class="form-control">
+        </label>
+        <label class="col-md-auto">Verificación del correo
+            <select class="form-select" name="verificacion">
+                <option value="">Todos</option>
+                <option value="verificado" @selected($verification === 'verificado')>Verificado</option>
+                <option value="pendiente" @selected($verification === 'pendiente')>Pendiente</option>
+            </select>
+        </label>
+        <label class="col-md-2">Año de registro
+            <input name="anio" type="number" min="2010" max="{{ now()->year }}" value="{{ $anio }}" class="form-control">
+        </label>
+        <div class="col-md-auto align-self-end"><button class="btn btn-primary">Buscar</button></div>
+    </form>
 
-                $.ajax({
-                    url: "{{ route('home.users') }}",
-                    method: "GET",
-                    data: {
-                        texto: texto
-                    },
-                    success: function(data) {
-                        $('#tablaNombres').html($(data).find('#tablaNombres').html());
-                    }
-                });
-            });
-        });
-    </script>
-    <div class="row px-10 py-4 ">
-        <div class="row">
-            <div class="col">
-                <form action="{{ route('home.users') }}" method="GET">
-                    <div class="form-row p-2">
-                        <h3>Buscador de usuarios</h3>
-                        <div class="d-flex justify-content-center p-2">
-                            <input type="text" id="textoBusqueda" name="texto" value="{{ $texto }}" class="form-control" placeholder="Ingresar el nombre">
-                            <input type="submit" id="buscar" value="Buscar" class="btn btn-primary">
-                        </div>
+    <p class="article-help" id="users-results-title">{{ $filtro_usuarios->total() }} cuentas encontradas</p>
+    <section class="user-results-scroll" aria-labelledby="users-results-title" tabindex="0">
+        @forelse ($filtro_usuarios as $user)
+            <article class="article-panel mb-3">
+                <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                    <div>
+                        <h2 class="h5 mb-1">{{ $user->name }} {{ $user->ap_paterno }} {{ $user->ap_materno }}</h2>
+                        <p class="article-help mb-0">{{ $user->email }}</p>
                     </div>
-                </form>
-            </div>
-            <div class=" col">
-                <h3>Total de usuarios creados</h3>
-                @foreach($usuariosPorAnio as $usuarioPorAnio)
-                <p>Año: {{ $usuarioPorAnio->anio }} - Total de usuarios: {{ $usuarioPorAnio->total }}</p>
-                @endforeach
-                <!-- Formulario para cambiar el año -->
-                <form action="{{ route('home.users') }}" method="GET">
-                    <div class="d-flex justify-content-center">
-                        <h3 class="p-2" for="anio">Año:</h3>
-                        <div>
-                            <input type="number" class="buscador form-control border-lg rounded " name="anio" id="anio" value="{{ $anio }}" min="2010" max="{{ date('Y') }}">
-                        </div>
-                        <button type="submit" class="btn btn-primary">Mostrar</button>
-                    </div>
-                </form>
-            </div>
-        </div>
+                    @if ($user->hasVerifiedEmail())
+                        <span class="badge bg-success">Correo verificado</span>
+                    @else
+                        <span class="badge bg-warning text-dark">Correo pendiente</span>
+                    @endif
+                </div>
 
-        <div class="col bg-blue-800 rounded-lg">
-            <h3 class=" justify-content-center alert  d-flex text-white ">
-                Usuarios a asignar
-            </h3>
-        </div>
-        <div class=" table-responsive-xl bg-white border rounded-lg mt-4 p-3 shadow-sm tab-pane fade show active" id="home" role="tabpanel" aria-labelledby="home-tab">
-            <table class="table p-2 tabla" id="tabla-nombres">
-                <thead>
-                    <tr class="bg-gray-100 text-black ">
-                        <th scope="d-flex justify-content-center">#</th>
-                        <th scope="d-flex justify-content-center">Nombre</th>
-                        <th scope="d-flex justify-content-center">Correo electrónico</th>
-                        <th scope="col"></th>
-                    </tr>
-                </thead>
-                <tbody id="tablaNombres">
-                    @foreach($filtro_usuarios as $user)
-                    <tr class="font-bold">
-                        <td class="bg-gray-100">{{$loop->index+1}}</td>
-                        <td>{{$user->nombreUsuarios}}</td>
-                        <td>{{$user->email}}</td>
-                        <td>
-                            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal{{$user->id}}">
-                                Asignar <i class="bi bi-arrow-right-square-fill"></i>
-                            </button>
-                            @include("usuarios.modal_validate")
-                        </td>
-                    </tr>
+                <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Perfiles asignados">
+                    @foreach ($user->roles->sortBy('role') as $assignment)
+                        <span class="badge bg-light border text-dark">
+                            {{ \App\Models\UserRole::LABELS[$assignment->role] ?? $assignment->role }}
+                            @if (in_array((int) $assignment->role, [2, 4], true))
+                                · {{ $assignment->mesa?->descripcion ?? 'Sin mesa' }}
+                            @endif
+                        </span>
                     @endforeach
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-
-</body>
-
-
+                </div>
+                @include('usuarios.role-editor')
+            </article>
+        @empty
+            <p class="article-panel">No se encontraron cuentas con esos filtros.</p>
+        @endforelse
+        {{ $filtro_usuarios->links() }}
+    </section>
+</div>
+<script>
+    document.querySelectorAll('[data-mesa-role]').forEach(group => {
+        const checkbox = group.closest('form').querySelector(`input[data-role="${group.dataset.mesaRole}"]`);
+        const select = group.querySelector('select');
+        const sync = () => {
+            group.hidden = !checkbox.checked;
+            select.required = checkbox.checked;
+            select.disabled = !checkbox.checked;
+        };
+        checkbox.addEventListener('change', sync);
+        sync();
+    });
+</script>
 @endsection

@@ -15,7 +15,7 @@ class MesaAccesMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if(auth()->user()->user_type==4)
+        if(auth()->user()->activeRole()==4)
             return $next($request);
         else
             return redirect("/home");

@@ -23,28 +23,7 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{{ url('home') }}">{{ __('Inicio') }}</a>
                     </li>
-                    @if(Auth::user()->user_type == 1)
-                        <li class="nav-item">
-                            <a class="nav-link" href="{{ route('home.users') }}">{{ __('Validar Usuarios') }}</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{{ url('usuarios') }}">Asignar Líderes</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{{ url('revisores') }}">Asignar Revisores</a>
-                        </li>
-                        <li class="nav-item">
-                            <a href="{{url('mesas')}}" class="nav-link">Mesas</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{{ url('artAdministrador') }}">{{ __('Artículos ') }}</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{{ route('periodos.create') }}">Añadir Nuevo Periodo</a>
-                        </li>
-                    @endif
-
-                    @if(Auth::user()->user_type == 4)
+                    @if(Auth::user()->activeRole() == 4)
                         <li class="nav-item">
                             <a class="nav-link" href="{{ url('lideres') }}">Asignar Revisor</a>
                         </li>
@@ -53,43 +32,36 @@
                         </li>
                     @endif
 
-                    @if(Auth::user()->user_type == 3)
-                        @if ($periodoActivo)
-                            <li class="nav-item">
-                                <a href="{{ url('enviar_articulo/create') }}" class="nav-link">Enviar Artículos</a>
-                            </li>
-                        @else
-                            <li class="nav-item">
-                                <span class="nav-link disabled">Enviar Artículos</span>
-                            </li>
-                        @endif
-                        <li class="nav-item">
-                            <a href="{{ route('show.art') }}" class="nav-link">Artículos Enviados</a>
-                        </li>
-                        <!-- Nuevo botón para la vista separada -->
-                        <li class="nav-item">
-                            <a href="{{ route('actualizar_archivos') }}" class="nav-link">Actualizar Archivos</a>
-                        </li>
-                    @endif
-
-                    @if(Auth::user()->user_type == 2)
-                        <li class="nav-item">
-                            <a href="{{url('evaluar_art')}}" class="nav-link">Evaluar Artículos</a>
-                        </li>
-                    @endif
-
-                    @if(Auth::user()->user_type == 5)
+                    @if(Auth::user()->activeRole() == 5)
                         <li class="nav-item">
                             <a class="nav-link" href="{{ route('contadores.index') }}">Seguimiento de pagos</a>
                         </li>
                     @endif
 
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ route('resource-documents.index') }}" @if (request()->routeIs('resource-documents.*')) aria-current="page" @endif>Formatos y requisitos</a>
+                    </li>
+
                     <!-- Menu de usuario -->
                     <li class="nav-item dropdown">
                         <a id="navbarDropdown" class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" v-pre>
-                            {{ Auth::user()->name }}
+                            {{ Auth::user()->name }} · {{ \App\Models\UserRole::LABELS[Auth::user()->activeRole()] ?? "Cuenta" }}
                         </a>
                         <div class="dropdown-menu dropdown-menu-end" aria-labelledby="navbarDropdown">
+                            @if (Auth::user()->roles->count() > 1)
+                                <form method="POST" action="{{ route('roles.active') }}" class="px-3 py-2">
+                                    @csrf
+                                    <label for="active-role" class="form-label">Perfil activo</label>
+                                    <select name="role" id="active-role" class="form-select form-select-sm">
+                                        @foreach (Auth::user()->roles as $assignment)
+                                            <option value="{{ $assignment->role }}" @selected(Auth::user()->activeRole() === (int) $assignment->role)>
+                                                {{ \App\Models\UserRole::LABELS[$assignment->role] }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                    <button class="btn btn-sm btn-primary mt-2">Cambiar perfil</button>
+                                </form>
+                            @endif
                             <a href="{{url('profileShow')}}" role="button" class="btn btn-sm btn-outline-primary d-flex justify-content-center"><i class="bi bi-eye"></i> Perfil</a>
                             <a class="dropdown-item d-flex justify-content-center" href="{{ route('logout') }}" onclick="event.preventDefault(); document.getElementById('logout-form').submit();">
                                 {{ __('Salir') }}

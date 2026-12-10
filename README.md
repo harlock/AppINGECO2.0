@@ -64,3 +64,20 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## Operación de INGECO
+
+- La recepción usa la zona horaria `America/Mexico_City` por defecto. Si la convocatoria opera en otra zona, ajusta `INGECO_TIMEZONE`. Las fechas de inicio y cierre se incluyen en el periodo.
+- Los correos de recepción, asignación, dictamen y pagos se encolan en la base de datos. Ejecuta el trabajador junto con la aplicación, bajo el supervisor de procesos del entorno:
+
+  ```bash
+  php artisan queue:work database --queue=ingeco-mail --tries=3 --backoff=60 --timeout=60
+  ```
+
+  Consulta los envíos agotados con `php artisan queue:failed`. Una vez corregida la causa, reintenta el envío con `php artisan queue:retry IDENTIFICADOR`.
+
+- Antes de aplicar las migraciones en producción, respalda la base de datos y `storage/app`. Valida primero sobre una copia con el mismo motor y los mismos archivos. Después de migrar esa copia, ejecuta `php artisan expedientes:conciliar` para detectar archivos ausentes y comprobantes duplicados.
+- Ajusta los límites de PHP y del servidor web para admitir un DOCX de 10 MB y un PDF de 5 MB en la misma solicitud.
+- Los documentos nuevos se guardan en `storage/app/expedientes`. Las descargas autorizadas también leen documentos históricos en `storage/app/public`. Configura el servidor web para que los documentos históricos tampoco se puedan obtener por URLs públicas y comprueba una descarga con y sin sesión.
+- Los periodos históricos se vinculan por la fecha registrada solo cuando existe una coincidencia. El panel de Administración permite consultar **Sin periodo identificado**.
+- La suite local usa SQLite en memoria. Ejecuta `php vendor/bin/phpunit` para verificar los flujos y el reintento de correos.

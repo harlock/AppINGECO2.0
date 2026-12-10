@@ -1,12 +1,13 @@
 @extends('layouts.app')
 @section('content')
+    <link rel="stylesheet" href="{{ asset('css/received-works.css') }}">
     {{--********************************************************************************************************--}}
     <div class="row justify-content-center">
         <div class="col-11 justify-content-center my-5 mx-10">
             <div class="">
                 <div class="col bg-blue-800 rounded-lg">
                     <h3 class=" justify-content-center alert  d-flex text-white ">
-                        Ver Artículos
+                        Trabajos recibidos
                     </h3>
                 </div>
                 <form class="p-2" action="{{ route('art.admin') }}" method="GET">
@@ -72,7 +73,7 @@
                 <div class="tab-content rounded-lg" id="tabContent">
 
 
-                    <div class=" table-responsive-xl bg-white border rounded-lg mt-4 p-3 shadow-sm tab-pane fade show active" id="home" role="tabpanel" aria-labelledby="home-tab">
+                    <div class=" table-responsive bg-white border rounded-lg mt-4 p-3 shadow-sm tab-pane fade show active" id="home" role="tabpanel" aria-labelledby="home-tab">
                         <div class="alert alert-success">Total de registros: {{count($Artic)}}</div>
                         <table class="table rounded-lg">
                             <thead class="rounded-lg">
@@ -86,8 +87,8 @@
 
                                 <th class="font-bold text-center">Modalidad</th>
                                 <th class="font-bold text-center">Estado</th>
-                                <th class="font-bold text-center">Archivos Descargable</th>
-                                <th class="font-bold text-center">Comprobantes de Pago</th>
+                                <th class="font-bold text-center">Archivos descargables</th>
+                                <th class="font-bold text-center">Comprobantes de pago</th>
                             </tr>
                             </thead>
                             <tbody id="tablaNombres">
@@ -99,7 +100,7 @@
                                     $correoAutor = $autores[$articu->id_articulo]->correo ?? 'No está registrado';
                                     $telAutor = $autores[$articu->id_articulo]->tel ?? 'No está registrado';
                                 @endphp
-                                <tr class="rounded-xl {{$articu->estado == 0 ? "bg-gray-100" : ($articu->estado == 1 ? "bg-green-100" : ($articu->estado == 2 ? "bg-red-100" : ($articu->estado == 5 ? 'bg-blue-100' : "bg-yellow-100")))}}">
+                                <tr class="rounded-xl">
                                     <td class=""><strong>
                                             {{$articu->id_articulo}}
 
@@ -112,7 +113,8 @@
                                         {{$articu->descripcion}}
                                     </td>
                                     <td class="text-wrap text-break">
-                                        {{$articu->titulo}}
+                                        {{ $articu->titulo }}
+                                        <a class="d-block small mt-1" href="{{ route('article.reopen.edit', $articu->id_articulo) }}">Reabrir expediente</a>
                                     </td>
                                     <td class="text-wrap text-break">
                                         <p>{{ $nomAutor }}
@@ -126,66 +128,42 @@
                                         {{$articu->modalidad}}
                                     </td>
                                     <td class="t-wrap text-break">
-                                        @if($articu->estado == 0)
-                                            <i class="bi bi-bookmark-dash-fill"></i> Sin revisar
-                                        @elseif($articu->estado == 1)
-                                            <i class="bi bi-bookmark-check-fill"></i> Aceptado
-                                        @elseif($articu->estado == 2)
-                                            <i class="bi bi-bookmark-x-fill"></i> Rechazado
-                                        @elseif($articu->estado == 5)
-                                            <i class="bi bi-bookmark-star-fill"></i> Aceptado condicionado
-                                        @else
-                                            <i class="bi bi-bookmark-dash-fill"></i> En proceso de revisión
-                                        @endif
+                                        <x-article-status :state="$articu->estado" />
                                     </td>
 
 
 
-                                    <td class="text-center">
-                                        <a class="btn btn-primary" href="{{ route('art.download', $articu->id_articulo) }}">Artículo <i class="bi bi-arrow-down-square-fill"></i></a>
-                                        <div class="mt-2">
-                                            <a class="btn btn-danger" href="{{ route('art.downloadPlagio', $articu->id_articulo) }}">Antiplagio
-                                                <i class="bi bi-arrow-down-square-fill"></i>
-                                            </a>
-                                        </div>
-                                        @if(!empty($articu->carta_aceptacion))
-                                            <div class="mt-2">
-                                                <a class="btn btn-success" href="{{ route('art.downloadCarta', $articu->id_articulo) }}">
-                                                    Carta Aceptación <i class="bi bi-arrow-down-square-fill"></i>
-                                                </a>
-                                            </div>
-                                        @endif
-
-                                        <div class="mt-2">
-                                            @php
-                                                // Obtener el archivo de derechos desde la base de datos
-                                                $archivoDerecho = \App\Models\ArchivosDerechos::where('id_articulo', $articu->id_articulo)->first();
-                                            @endphp
-
-                                            @if($archivoDerecho)
-                                                <a class="btn btn-warning" href="{{ route('art.downloadArchivoDerecho', $articu->id_articulo) }}">
-                                                    Carta de Cesión de Derechos <i class="bi bi-arrow-down-square-fill"></i>
-                                                </a>
-                                            @else
-                                                @if($articu->estado == 1)
-                                                    <button type="button" class="btn btn-secondary btn-sm">
-                                                        No Disponible
-                                                    </button>
-                                                @else
-                                                    <button type="button" class="btn btn-secondary btn-sm">
-                                                        No Disponible
-                                                    </button>
+                                    <td>
+                                        @php
+                                            $expediente = $expedientes->get($articu->id_articulo);
+                                            $documents = [
+                                                [$expediente?->archivo, 'art.download', 'Artículo', 'article', '▤'],
+                                                [$expediente?->archivo_plagio, 'art.downloadPlagio', 'Reporte de similitud', 'similarity', '≋'],
+                                                [$expediente?->declaratoria_ia, 'art.downloadAiDeclaration', 'Declaratoria de IA', 'ai', '✦'],
+                                                [$expediente?->archivo_evaluacion, 'art.downloadEvaluacion', 'Dictamen de evaluación', 'evaluation', '✓'],
+                                                [$expediente?->carta_aceptacion, 'art.downloadCarta', 'Carta de aceptación', 'acceptance', '★'],
+                                                [$expediente?->carta_rechazo, 'art.downloadRejectionLetter', 'Carta de rechazo', 'rejection', '×'],
+                                                [$expediente?->ultimaCarta?->archivo_derecho, 'art.downloadArchivoDerecho', 'Carta de cesión de derechos', 'rights', '✉'],
+                                            ];
+                                            $hasDocuments = collect($documents)->contains(fn ($document) => filled($document[0]));
+                                        @endphp
+                                        <div class="d-grid gap-1">
+                                            @foreach ($documents as [$path, $downloadRoute, $label, $kind, $icon])
+                                                @if ($path)
+                                                    <a class="btn btn-sm document-link document-link--{{ $kind }}" href="{{ route($downloadRoute, $articu->id_articulo) }}">
+                                                        <span class="document-link-icon" aria-hidden="true">{{ $icon }}</span> {{ $label }}
+                                                    </a>
                                                 @endif
-                                            @endif
-                                        </div>
-
-                                        @if($articu->estado == 2)
-                                            <div class="mt-2">
-                                                <a class="btn btn-danger" href="{{ route('art.downloadEvaluacion', $articu->id_articulo) }}">
-                                                     Carta Rechazo <i class="bi bi-arrow-down-square-fill"></i>
+                                            @endforeach
+                                            @foreach ($expediente?->supplementalSimilarityIds() ?? [] as $report)
+                                                <a class="btn btn-sm document-link document-link--similarity" href="{{ route('art.downloadExtraSimilarity', [$articu->id_articulo, $report]) }}">
+                                                    <span class="document-link-icon" aria-hidden="true">≋</span> Reporte de similitud {{ $loop->iteration + 1 }}
                                                 </a>
-                                            </div>
-                                        @endif
+                                            @endforeach
+                                            @unless ($hasDocuments)
+                                                <span class="text-muted small">Sin archivos registrados</span>
+                                            @endunless
+                                        </div>
                                     </td>
 
                                     <td>
@@ -201,7 +179,7 @@
                                                 <button type="button" class="btn btn-primary btn-sm consultar-pagos-btn"
                                                         data-bs-toggle="modal"
                                                         data-bs-target="#consultarPagosModal{{$articu->id_articulo}}">
-                                                    Consultar Pagos <i class="bi bi-cash-coin"></i>
+                                                    Consultar pagos <i class="bi bi-cash-coin"></i>
                                                 </button>
                                             @endif
                                         @else
@@ -212,7 +190,7 @@
                                                 <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"> <!-- Cambiado a modal-xl -->
                                                     <div class="modal-content">
                                                         <div class="modal-header">
-                                                            <h5 class="modal-title" id="consultarPagosModalLabel">Consultar Pagos</h5>
+                                                            <h5 class="modal-title" id="consultarPagosModalLabel">Consultar pagos</h5>
                                                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                                         </div>
                                                         <div class="modal-body">

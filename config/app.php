@@ -70,6 +70,7 @@ return [
     */
 
     'timezone' => 'UTC',
+    'operational_timezone' => env('INGECO_TIMEZONE', 'America/Mexico_City'),
 
     /*
     |--------------------------------------------------------------------------

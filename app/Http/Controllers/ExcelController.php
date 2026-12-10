@@ -13,6 +13,9 @@ class ExcelController extends Controller
     
     public function descargarExcel(Request $request)
     {
+        abort_unless(in_array($request->user()->activeRole(), [
+            \App\Models\UserRole::ADMIN, \App\Models\UserRole::LEADER,
+        ], true), 403);
         $datos = json_decode($request->input('datos'), true);
         //dd($datos);
 

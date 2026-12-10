@@ -9,6 +9,8 @@ class ArchivosDerechos extends Model
 {
     use HasFactory;
 
+    protected $touches = ['articulo'];
+
     protected $primaryKey = 'id_derecho';
 
     protected $fillable = [

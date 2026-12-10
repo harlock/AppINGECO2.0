@@ -16,7 +16,7 @@ class ControlAccessMiddleware
      */
     public function handle(Request $request, Closure $next)
     {
-        if(auth()->user()->user_type==1)
+        if(auth()->user()->activeRole()==1)
             return $next($request);
         else
             return redirect("/home");

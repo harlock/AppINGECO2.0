@@ -2,117 +2,55 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Session;
-
-use App\Models\ArchivosDerechos;
 use App\Models\Articulo;
-
+use App\Support\ExpedienteFiles;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ArchivosDerechosController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
-    {
-        //
-    }
-
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
-
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
-        // Validar la solicitud
-        $request->validate([
-            'id_articulo' => 'required|exists:articulos,id_articulo',
-            'archivo_derecho' => 'required|mimes:pdf|max:5120', // 5MB máximo
-        ], [
-            'id_articulo.required' => 'El campo artículo es obligatorio.',
-            'id_articulo.exists' => 'El artículo seleccionado no existe.',
-            'archivo_derecho.required' => 'Debe subir un archivo PDF.',
-            'archivo_derecho.mimes' => 'El archivo debe ser un PDF.',
-            'archivo_derecho.max' => 'El tamaño máximo permitido para el archivo es de 5MB.',
+        $data = $request->validate([
+            'id_articulo' => 'required|integer',
+            'archivo_derecho' => 'required|file|mimes:pdf|max:5120',
         ]);
 
-        // Buscar el archivo existente para el artículo
-        $archivoDerecho = ArchivosDerechos::where('id_articulo', $request->id_articulo)->first();
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $data) {
+            $article = Articulo::where('id_user', $request->user()->id)->lockForUpdate()->findOrFail($data['id_articulo']);
+            abort_unless((int) $article->estado === 1, 409, 'El artículo debe estar aceptado.');
+            $rights = $article->derechos()->latest('id_derecho')->first();
+            abort_if($rights && (int) $rights->estado === 1, 409, 'La carta de derechos ya fue aprobada.');
+            $fields = [
+                'archivo_derecho' => $files->store($request->file('archivo_derecho'), 'derechos'),
+                'estado' => 3,
+                'mensaje' => null,
+            ];
+            $rights ? $rights->update($fields) : $article->derechos()->create($fields);
+        });
 
-        if ($archivoDerecho) {
-            // Si el archivo ya existe, actualizarlo
-            $archivoDerecho->archivo_derecho = $request->file('archivo_derecho')->store('archivos_derechos', 'public');
-            $archivoDerecho->estado = 3;
-        } else {
-            // Si el archivo no existe, crear uno nuevo
-            $archivoDerecho = new ArchivosDerechos();
-            $archivoDerecho->id_articulo = $request->id_articulo;
-            $archivoDerecho->archivo_derecho = $request->file('archivo_derecho')->store('archivos_derechos', 'public');
-        }
-
-        // Guardar el registro en la base de datos
-        $archivoDerecho->save();
-
-        // Mensaje de éxito
-        return redirect()->back()->with('success', 'El archivo ha sido subido exitosamente');
+        return back()->with('success', 'Carta de derechos enviada a revisión.');
     }
 
-
-
-
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
+    public function update(Request $request, int $id)
     {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
-    {
-        //dd($request->all());
-        $request->validate([
-            'estado' => 'required',
-            'mensaje' => 'nullable|string',
+        $data = $request->validate([
+            'estado' => 'required|integer|in:1,2',
+            'mensaje' => 'nullable|required_if:estado,2|string|max:255',
         ]);
 
-        $archivoDerecho = ArchivosDerechos::where('id_articulo', $id)->first();
+        DB::transaction(function () use ($request, $id, $data) {
+            $article = Articulo::lockForUpdate()->findOrFail($id);
+            abort_unless($article->canBeReviewedBy($request->user()), 403);
+            abort_unless((int) $article->estado === 1, 409, 'El artículo debe estar aceptado.');
+            $rights = $article->derechos()->latest('id_derecho')->firstOrFail();
+            if ((int) $rights->estado === (int) $data['estado']) {
+                return;
+            }
+            abort_if((int) $rights->estado === 1, 409, 'La carta de derechos ya fue aprobada.');
+            $rights->update(['estado' => $data['estado'], 'mensaje' => $data['mensaje'] ?? null]);
+        });
 
-        if ($archivoDerecho) {
-            $archivoDerecho->estado = $request->input('estado');
-            $archivoDerecho->mensaje = $request->input('mensaje', $archivoDerecho->mensaje);
-            $archivoDerecho->save();
-
-            return redirect()->back()->with('success', 'Archivo de derechos actualizado con éxito.');
-        }
-
-        return redirect()->back()->with('error', 'Archivo de derechos no encontrado.');
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
+        return back()->with('success', 'Revisión de la carta guardada.');
     }
 }

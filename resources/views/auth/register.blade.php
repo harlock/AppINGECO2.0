@@ -31,6 +31,9 @@
                                 {{ __('Crear una cuenta en INGECO') }}
                             </h1>
                         </div>
+                        <p class="text-muted mb-3">
+                            Tu cuenta se crea con el perfil de Autor. Verifica tu correo para acceder a INGECO.
+                        </p>
                         <form method="POST" action="{{ route('register') }}">
                             @csrf
                             <div class="row row-cols-1 row-cols-lg-3 g-2 g-lg-3">

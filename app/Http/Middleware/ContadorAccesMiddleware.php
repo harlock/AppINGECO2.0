@@ -15,7 +15,7 @@ class ContadorAccesMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if(auth()->user()->user_type==5)
+        if(auth()->user()->activeRole()==5)
             return $next($request);
         else
             return redirect("/home");

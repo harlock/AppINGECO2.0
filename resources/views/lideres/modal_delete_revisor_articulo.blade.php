@@ -16,9 +16,11 @@
             </div>
             <div class="modal-footer">
                 <a href="#" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</a>
-                <a href="{{route('rev.artic.delete',$revisor->id)}}" class=" btn btn-primary">
-                    Eliminar
-                </a>
+                <form action="{{ route('rev.artic.delete', $revisor->id) }}" method="POST">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn btn-primary">Eliminar</button>
+                </form>
             </div>
         </div>
     </div>

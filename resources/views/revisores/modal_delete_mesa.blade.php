@@ -12,7 +12,7 @@
                 <div class="mb-3">
                     <h3 class="text-danger">¿Estás seguro de eliminarlo de la mesa?</h3>
                     <input type="hidden" name="usuario" value="{{$usuario->id}}">
-                    <input type="hidden" name="accion" value="3">
+                    <input type="hidden" name="accion" value="2">
                     <input type="hidden" name="mesa" value="">
 
                 </div>

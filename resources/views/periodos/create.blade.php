@@ -1,90 +1,54 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="container">
-        <h1 class="text-center mb-4">Crear Periodo de Artículo</h1>
+<link rel="stylesheet" href="{{ asset('css/article-forms.css') }}">
+<div class="container article-workspace py-4 py-md-5">
+    <h1 class="h2 mb-3">Periodos de recepción</h1>
+    @include('components.operation-feedback')
 
-        <div class="row justify-content-center">
-            <div class="col-md-8">
-                @if (session('success'))
-                    <div class="alert alert-success">
-                        {{ session('success') }}
-                    </div>
-                @endif
-                @if (session('error'))
-                    <div class="alert alert-danger">
-                        {{ session('error') }}
-                    </div>
-                @endif
-
-                @if ($errors->any())
-                    <div class="alert alert-danger">
-                        <ul>
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
-                    </div>
-                @endif
-
-                <form action="{{ route('periodos.store') }}" method="POST">
-                    @csrf
-                    <div class="mb-3 row">
-                        <label for="fecha_inicio" class="col-sm-3 col-form-label text-end">Fecha de Inicio</label>
-                        <div class="col-sm-7">
-                            <input type="date" class="form-control" id="fecha_inicio" name="fecha_inicio" required value="{{ old('fecha_inicio') }}">
-                        </div>
-                    </div>
-                    <div class="mb-3 row">
-                        <label for="fecha_fin" class="col-sm-3 col-form-label text-end">Fecha de Fin</label>
-                        <div class="col-sm-7">
-                            <input type="date" class="form-control" id="fecha_fin" name="fecha_fin" required value="{{ old('fecha_fin') }}">
-                        </div>
-                    </div>
-                    <div class="row justify-content-center">
-                        <div class="col-md-6 text-center">
-                            <button type="submit" class="btn btn-primary">Guardar</button>
-                        </div>
-                    </div>
-                </form>
-
-                <hr>
-
-                <h2 class="text-center mb-4">Periodos de Artículos Registrados</h2>
-                <table class="table table-bordered text-center">
-                    <thead>
-                    <tr>
-                        <th>Fecha de Inicio</th>
-                        <th>Fecha de Fin</th>
-                        <th>Acciones</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    @foreach ($periodos as $periodo)
-                        <tr>
-                            <td>{{ $periodo->fecha_inicio }}</td>
-                            <td>{{ $periodo->fecha_fin }}</td>
-                            <td>
-                                <a href="{{ route('periodos.edit', $periodo->id_periodo) }}" class="btn btn-warning btn-sm">Editar</a>
-                                <button class="btn btn-danger btn-sm" onclick="confirmDelete({{ $periodo->id_periodo }})">Eliminar</button>
-                                <form id="delete-form-{{ $periodo->id_periodo }}" action="{{ route('periodos.destroy', $periodo->id_periodo) }}" method="POST" style="display: none;">
-                                    @csrf
-                                    @method('DELETE')
-                                </form>
-                            </td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
+    <section class="article-panel mb-3" aria-labelledby="new-period-title">
+        <h2 class="h5 mb-3" id="new-period-title">Agregar periodo</h2>
+        <form action="{{ route('periodos.store') }}" method="POST">
+            @csrf
+            @include('periodos.fields')
+            <div class="article-actions d-sm-flex justify-content-sm-end">
+                <button class="btn btn-primary">Guardar periodo</button>
             </div>
-        </div>
-    </div>
+        </form>
+    </section>
 
-    <script>
-        function confirmDelete(id) {
-            if (confirm('¿Está seguro de que desea eliminar este periodo?')) {
-                document.getElementById('delete-form-' + id).submit();
-            }
-        }
-    </script>
+    <section class="article-panel" aria-labelledby="periods-title">
+        <h2 class="h5 mb-3" id="periods-title">Periodos registrados</h2>
+        @php
+            $today = now(config('app.operational_timezone'))->toDateString();
+        @endphp
+        @forelse ($periodos as $periodo)
+            @php
+                $periodStatus = $periodo->fecha_inicio > $today ? 'Programado' : ($periodo->fecha_fin < $today ? 'Cerrado' : 'Abierto');
+            @endphp
+            <div class="d-flex flex-wrap justify-content-between align-items-center border-top gap-2 py-3">
+                <div>
+                    <p class="fw-semibold mb-1">
+                        {{ \Illuminate\Support\Carbon::parse($periodo->fecha_inicio)->format('d/m/Y') }}
+                        al {{ \Illuminate\Support\Carbon::parse($periodo->fecha_fin)->format('d/m/Y') }}
+                    </p>
+                    <span class="badge {{ $periodStatus === 'Abierto' ? 'bg-success' : ($periodStatus === 'Programado' ? 'bg-primary' : 'bg-secondary') }}">
+                        {{ $periodStatus }}
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ route('periodos.edit', $periodo->id_periodo) }}" class="btn btn-sm btn-outline-primary">Editar</a>
+                    <form action="{{ route('periodos.destroy', $periodo->id_periodo) }}" method="POST"
+                        onsubmit="return confirm('¿Archivar este periodo?')">
+                        @csrf
+                        @method('DELETE')
+                        <button class="btn btn-sm btn-outline-danger">Archivar</button>
+                    </form>
+                </div>
+            </div>
+        @empty
+            <p class="article-help mb-0">No hay periodos registrados.</p>
+        @endforelse
+    </section>
+</div>
 @endsection

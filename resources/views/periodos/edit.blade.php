@@ -1,54 +1,24 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="container">
-        <h1 class="text-center mb-4">Editar Periodo de Artículo</h1>
-
-        <div class="row justify-content-center">
-            <div class="col-md-8">
-                @if (session('success'))
-                    <div class="alert alert-success">
-                        {{ session('success') }}
-                    </div>
-                @endif
-                @if (session('error'))
-                    <div class="alert alert-danger">
-                        {{ session('error') }}
-                    </div>
-                @endif
-
-                @if ($errors->any())
-                    <div class="alert alert-danger">
-                        <ul>
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
-                    </div>
-                @endif
-
-                <form action="{{ route('periodos.update', $periodo->id_periodo) }}" method="POST">
-                    @csrf
-                    @method('PUT')
-                    <div class="mb-3 row">
-                        <label for="fecha_inicio" class="col-sm-3 col-form-label text-end">Fecha de Inicio</label>
-                        <div class="col-sm-7">
-                            <input type="date" class="form-control" id="fecha_inicio" name="fecha_inicio" required value="{{ $periodo->fecha_inicio }}">
-                        </div>
-                    </div>
-                    <div class="mb-3 row">
-                        <label for="fecha_fin" class="col-sm-3 col-form-label text-end">Fecha de Fin</label>
-                        <div class="col-sm-7">
-                            <input type="date" class="form-control" id="fecha_fin" name="fecha_fin" required value="{{ $periodo->fecha_fin }}">
-                        </div>
-                    </div>
-                    <div class="row justify-content-center">
-                        <div class="col-md-6 text-center">
-                            <button type="submit" class="btn btn-primary">Actualizar</button>
-                        </div>
-                    </div>
-                </form>
-            </div>
-        </div>
+<link rel="stylesheet" href="{{ asset('css/article-forms.css') }}">
+<div class="container article-workspace py-4 py-md-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <h1 class="h2 mb-0">Editar periodo de recepción</h1>
+        <a href="{{ route('periodos.create') }}" class="btn btn-outline-primary">Volver a periodos</a>
     </div>
+    @include('components.operation-feedback')
+
+    <section class="article-panel" aria-labelledby="edit-period-title">
+        <h2 class="h5 mb-3" id="edit-period-title">Fechas del periodo</h2>
+        <form method="POST" action="{{ route('periodos.update', $periodo->id_periodo) }}">
+            @csrf
+            @method('PUT')
+            @include('periodos.fields')
+            <div class="article-actions d-sm-flex justify-content-sm-end">
+                <button class="btn btn-primary">Guardar cambios</button>
+            </div>
+        </form>
+    </section>
+</div>
 @endsection

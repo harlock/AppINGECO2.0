@@ -4,11 +4,12 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\User;
+use App\Models\UserRole;
 use App\Models\Mesa;
 use App\Models\Articulo;
 use App\Models\AsignaRevisores;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Mail;
+use App\Support\OperationalMail;
 use App\Mail\RevisorAsignadoEmail;
 use Illuminate\Support\Facades\DB;
 
@@ -21,84 +22,24 @@ class lideresController extends Controller
      */
     public function index(Request $request)
     {
-        $usuario = Auth::user();
-        //dd($usuario->id_mesa);
-        $usuarios = DB::table("users")
-            ->where("users.id_mesa", $usuario->id_mesa)
-            ->where("user_type", 2)/*
-            ->whereNotIn('users.id', function ($query) {
-                $query->select('id_user')
-                    ->from('asigna_revisores');
-            })*/
-            ->get();
-        /*
-
-        $articulos = Articulo::where("id_mesa", $usuario->id_mesa)
-            ->get();*/
-
-        $articulos = DB::table("articulos")
-            ->where("id_mesa", $usuario->id_mesa)
-            ->whereNotIn(
-                'articulos.id_articulo',
-                AsignaRevisores::whereNotNull('id_articulo')
-                    ->get()
-                    ->pluck("id_articulo")
-            )
-            ->get();
-        //dd($articulos);
-
-
-
-        $texto = trim($request->get('texto'));
-        $usuario = Auth::user();
-        $lista_revisores = DB::table('asigna_revisores')
-            ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
-            ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
-            ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-            ->where("articulos.id_mesa", $usuario->id_mesa)
-            ->select(
-                'asigna_revisores.id',
-                'articulos.id_articulo',
-                'articulos.revista',
-                'articulos.titulo',
-                'articulos.estado',
-                'articulos.modalidad',
-                'articulos.archivo',
-                'mesas.descripcion',
-                DB::raw("CONCAT(users.name, ' ', users.ap_paterno, ' ', users.ap_materno) as nombreRevisores"),
-            )
-            ->where(function ($query) use ($texto) {
-                $query->WhereRaw("CONCAT(users.name, ' ', users.ap_paterno, ' ',users.ap_materno) LIKE ?", ['%' . $texto . '%'])
-                    ->orWhere('articulos.titulo', 'LIKE', '%' . $texto . '%');
-            })
-            ->orderBy('asigna_revisores.created_at', 'desc')
-            ->get();
-        //dd($lista_revisores);
-
-        $Artic = DB::table('asigna_revisores')
+        $mesa = $request->user()->mesaForRole(UserRole::LEADER);
+        $reviewers = User::forMesaRole(UserRole::REVIEWER)
+            ->where('user_roles.mesa_id', $mesa)->whereNotNull('user_roles.mesa_id')
+            ->orderBy('name')->get();
+        $scope = Articulo::inProcess()->where('id_mesa', $mesa)->whereNotNull('id_mesa');
+        $unassigned = (clone $scope)->where('estado', 0)
+            ->whereNotIn('id_articulo', AsignaRevisores::whereNotNull('id_articulo')->select('id_articulo'))
+            ->latest()->paginate(15, ['*'], 'pendientes');
+        $assignments = AsignaRevisores::query()
             ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
             ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-            ->where("articulos.id_mesa", $usuario->id_mesa)
-            ->get();
-        //dd($Artic);
-        return view("lideres.index", compact("usuarios", "articulos", "lista_revisores", "Artic"));
+            ->whereIn('articulos.id_articulo', $scope->select('id_articulo'))
+            ->select('asigna_revisores.id', 'articulos.titulo', 'articulos.estado', 'users.name', 'users.ap_paterno', 'asigna_revisores.created_at as assigned_at', 'articulos.updated_at as article_updated_at')
+            ->latest('asigna_revisores.updated_at')->paginate(15, ['*'], 'asignaciones');
+
+        return view('lideres.index', compact('reviewers', 'unassigned', 'assignments'));
     }
 
-
-
-
-    public function vistaArtReva()
-    {
-        $usuario = Auth::user();
-        $Artic = DB::table('asigna_revisores')
-            ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
-            ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-            ->where("articulos.id_mesa", $usuario->id_mesa)
-            ->get();
-
-        dd($Artic);
-        return view("lideres.articulos_revision", compact("Artic"));
-    }
     public function vistaArtRev(Request $request)
     {
         //dd($request);
@@ -109,9 +50,10 @@ class lideresController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
                 ->where('articulos.estado', 1)
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->select(
                     'articulos.id_articulo',
                     'articulos.revista',
@@ -131,9 +73,10 @@ class lideresController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
                 ->where('articulos.estado', 2)
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->select(
                     'articulos.id_articulo',
                     'articulos.revista',
@@ -154,9 +97,10 @@ class lideresController extends Controller
         elseif ($texto == "/0") {
             $Artic = DB::table('articulos')
                 ->join('mesas', 'mesas.id_mesa', '=', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where('articulos.estado', 0)
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->select(
                     'articulos.id_articulo',
                     'articulos.revista',
@@ -178,9 +122,10 @@ class lideresController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
                 ->whereIn('articulos.estado', [3,4])
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->select(
                     'articulos.id_articulo',
                     'articulos.revista',
@@ -201,8 +146,9 @@ class lideresController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->where(function ($query) use ($texto) {
                     $query->WhereRaw("CONCAT(users.name, ' ', users.ap_paterno, ' ',users.ap_materno) LIKE ?", ['%' . $texto . '%'])
                         ->orWhere('articulos.titulo', 'LIKE', '%' . $texto . '%')
@@ -229,9 +175,10 @@ class lideresController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
                 ->where('articulos.estado', 5)
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->select(
                     'articulos.id_articulo',
                     'articulos.revista',
@@ -252,8 +199,9 @@ class lideresController extends Controller
             $Artic = DB::table('asigna_revisores')
                ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-                ->where("articulos.id_mesa", $usuario->id_mesa)
+                ->where("articulos.id_mesa", $usuario->mesaForRole(UserRole::LEADER))
                 ->where(function ($query) use ($texto) {
                    // $query->WhereRaw("CONCAT(users.name, ' ', users.ap_paterno, ' ',users.ap_materno) LIKE ?", ['%' . $texto . '%'])
                        $query ->orWhere('articulos.titulo', 'LIKE', '%' . $texto . '%')
@@ -280,54 +228,52 @@ class lideresController extends Controller
         //dd($Artic);
         return view('lideres.articulos_revision', compact('Artic'));
     }
-    public function asignArticulo($request)
-    {
-        $revisor = DB::table("users")
-            ->where('id', $request)
-            ->update(['user_type' => '3']);
-    }
-
     public function store(Request $request)
     {
-        //dd($request);
-
-        //$usuario=User::find($request->usuario);
-        //dd($request->id);
-
-        $request->validate([
-            "id_articulo" => "required",
+        $validated = $request->validate([
+            'id_articulo' => 'required|integer',
+            'id' => 'required|integer',
         ]);
 
-        //dd('Articulo',$request->id_articulo, 'usuario',$request->id);
-        AsignaRevisores::create([
-            'id_articulo' => $request->id_articulo,
-            'id_user' => $request->id,
-        ]);
+        $mesa = $request->user()->mesaForRole(UserRole::LEADER);
+        abort_if($mesa === null, 403);
+        $revisor = User::forMesaRole(UserRole::REVIEWER)
+            ->where('user_roles.mesa_id', $mesa)->findOrFail($validated['id']);
 
-        $articulo = DB::table('articulos')->where('id_articulo', $request->id_articulo)->first();
-        $revisor = DB::table('users')->where('id', $request->id)->first();
+        DB::transaction(function () use ($validated, $mesa, $revisor) {
+            $articulo = Articulo::where('id_mesa', $mesa)->lockForUpdate()->findOrFail($validated['id_articulo']);
+            abort_if((int) $articulo->id_user === (int) $revisor->id, 422,
+                'El autor no puede revisar su propio artículo.');
+            abort_if(AsignaRevisores::where('id_articulo', $articulo->id_articulo)->exists(),
+                422, 'El artículo ya tiene un revisor asignado.');
+            AsignaRevisores::create([
+                'id_articulo' => $articulo->id_articulo,
+                'id_user' => $revisor->id,
+            ]);
+            abort_unless((int) $articulo->estado === 0, 409, 'Solo se pueden asignar artículos recibidos.');
+            $articulo->estado = 4;
+            $articulo->archivos_bloqueados = true;
+            $articulo->save();
+            OperationalMail::queue($revisor->email, new RevisorAsignadoEmail($articulo->titulo, $articulo->revista, $articulo->modalidad));
 
-        //dd($request->id_articulo);
-        $cambiarArticulo = DB::table("articulos")
-            ->where('id_articulo', $request->id_articulo)
-            ->update(['estado' => '4']);
+        });
 
-        // Enviar el correo al revisor
-        Mail::to($revisor->email)->send(new RevisorAsignadoEmail(
-            $articulo->titulo,
-            $articulo->revista,
-            $articulo->modalidad
-        ));
-
-        return redirect()->route('lideres.index')->with('success', 'Autor asignado correctamente.');
+        return redirect()->route('lideres.index')->with('success', 'Revisor asignado correctamente.');
     }
 
     public function eliminarRevArtic($id)
     {
-        //dd($id, 'asigna_revisores');
-        //dd(AsignaRevisores::where('id',$id));
-        $ind = AsignaRevisores::where('id', $id);
-        $ind->delete();
+        $mesa = auth()->user()->mesaForRole(UserRole::LEADER);
+        abort_if($mesa === null, 403);
+        DB::transaction(function () use ($id, $mesa) {
+            $assignment = AsignaRevisores::findOrFail($id);
+            $article = Articulo::where('id_mesa', $mesa)->lockForUpdate()->findOrFail($assignment->id_articulo);
+            abort_unless(in_array((int) $article->estado, [3, 4], true), 409, 'El artículo ya tiene dictamen.');
+            $assignment->delete();
+            if (!AsignaRevisores::where('id_articulo', $article->id_articulo)->exists()) {
+                $article->update(['estado' => 0]);
+            }
+        });
         return redirect()->back();
     }
 }

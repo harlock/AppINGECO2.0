@@ -17,15 +17,7 @@ class CheckPeriodoActivo
      */
     public function handle(Request $request, Closure $next)
     {
-        $currentDate = now()->format('Y-m-d');
-
-        // Buscar un periodo activo
-        $periodoActivo = PeriodoArticulo::whereDate('fecha_inicio', '<=', $currentDate)
-                                        ->whereDate('fecha_fin', '>=', $currentDate)
-                                        ->first();
-
-        // Compartir el estado del periodo con la vista
-        view()->share('periodoActivo', $periodoActivo);
+        view()->share('periodoActivo', PeriodoArticulo::active()->first());
 
         return $next($request);
     }

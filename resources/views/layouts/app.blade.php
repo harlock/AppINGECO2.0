@@ -17,7 +17,7 @@
 
     <!-- Fonts -->
     <link rel="dns-prefetch" href="//fonts.gstatic.com">
-    <link href="https://fonts.googleapis.com/css?family=Nunito" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css?family=Inter" rel="stylesheet">
 
     <script defer src="https://use.fontawesome.com/releases/v5.0.13/js/solid.js" integrity="sha384-tzzSw1/Vo+0N5UhStP3bvwWPq+uvzCMfrN1fEFe+xBmv1C/AtVX5K0uZtmcHitFZ" crossorigin="anonymous">
     </script>
@@ -25,26 +25,36 @@
     </script>
     <!-- Styles -->
     <link href="{{ asset('css/app.css') }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('css/forms.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/article-status.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/admin-sidebar.css') }}">
     <script>
         function obtAnioActual() {
             var fecha = new Date();
             var anio = fecha.getFullYear();
-            document.getElementById("anio_actual").innerHTML = anio;
+            const year = document.getElementById("anio_actual");
+            if (year) year.textContent = anio;
         }
     </script>
 </head>
 
-<body>
-    <x-menu />
-    {{--************************************************--}}
-
-    {{--************************************************--}}
-    <div id="app ">
-        <main class="py-4 justify-content-center bg-gray-100">
+<body class="ingeco-ui">
+    @php
+        $sidebarLayout = in_array(auth()->user()?->activeRole(), [
+            \App\Models\UserRole::ADMIN, \App\Models\UserRole::REVIEWER, \App\Models\UserRole::AUTHOR,
+        ], true);
+    @endphp
+    @unless ($sidebarLayout)
+        <x-menu />
+    @endunless
+    <div id="app" @class(['admin-layout' => $sidebarLayout])>
+        @if ($sidebarLayout)
+            <x-role-sidebar />
+        @endif
+        <main @class(['py-4 justify-content-center bg-gray-100', 'admin-main' => $sidebarLayout])>
             @yield('content')
         </main>
     </div>
-
 
     <script type="text/javascript">
         var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
@@ -56,6 +66,22 @@
             return new bootstrap.Modal(modalTriggerEl)
         })
     </script>
+    @auth
+        <dialog id="document-preview" aria-labelledby="preview-title" class="border rounded p-4 shadow"
+            style="box-sizing: border-box; width: min(52rem, calc(100vw - 2rem)); max-height: 88vh; overflow: auto; overflow-wrap: anywhere;">
+            <h2 id="preview-title" class="h4">Revisa los archivos antes de enviar</h2>
+            <p>Comprueba el contenido y el nombre de cada archivo. Puedes volver y reemplazar cualquiera.</p>
+            <p class="small text-muted">La vista previa de DOCX muestra el texto. Usa «Ver archivo» para consultar el original.</p>
+            <div data-evaluation-summary hidden></div>
+            <div data-documents></div>
+            <div class="d-flex flex-wrap gap-2 justify-content-end">
+                <button type="button" class="btn btn-outline-secondary" data-cancel>Volver y corregir</button>
+                <button type="button" class="btn btn-primary" data-confirm>Confirmar envío</button>
+            </div>
+        </dialog>
+        <script defer src="{{ asset('js/vendor/mammoth.browser.min.js') }}"></script>
+        <script defer src="{{ asset('js/document-preview.js') }}"></script>
+    @endauth
     @stack("scripts")
 </body>
 

@@ -3,6 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Articulo;
+use App\Models\PeriodoArticulo;
+use App\Support\ExpedienteFiles;
+use App\Support\OperationalMail;
+use Illuminate\Validation\ValidationException;
+use App\Models\UserRole;
 use App\Models\Mesa;
 use App\Models\AutoresCorrespondencia;
 use App\Models\AsignaRevisores;
@@ -12,21 +17,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Response;
-use function GuzzleHttp\Promise\all;
-use Illuminate\Support\Facades\Mail;
-use App\Mail\ArticlesMail;
 use App\Mail\ArticulosEmail;
+use App\Mail\ReenvioArticulosEmail;
 use App\Mail\ArticulosAceptadosEmail;
 use App\Mail\ArticulosRechazadosEmail;
 use App\Mail\ArticulosAceptadosCambiosEmail;
-use App\Mail\ReenvioArticulosEmail;
-use Illuminate\Support\Facades\Storage;
 use App\Models\ArchivosDerechos;
 
 use ZipArchive;
-use Illuminate\Support\Facades\File;
 use App\Models\ComprobantePago;
-use Illuminate\Support\Facades\Session;
 use App\Exports\ConsultaExport;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -42,220 +41,76 @@ class ArticuloController extends Controller
      */
     public function index(Request $request)
     {
-        $texto = trim($request->get('texto'));
-        $usuario = Auth::user();
+        $user = $request->user();
+        $texto = trim((string) $request->query('texto'));
+        $state = $request->query('estado', 'todos');
+        $articles = Articulo::assignedToReviewer($user)
+            ->addSelect(['latest_revision' => DB::table('article_revisions')->select('id')
+                ->whereColumn('article_id', 'articulos.id_articulo')->latest('id')->limit(1)])
+            ->with(['ultimaCarta', 'mesas', 'reviewAssignments' => fn ($query) => $query->where('id_user', $user->id)->latest('created_at')])
+            ->when($texto !== '', fn ($query) => $query->where('titulo', 'like', "%{$texto}%"))
+            ->when($state === 'pendientes', fn ($query) => $query->pendingReview())
+            ->latest('updated_at')->orderByDesc('id_articulo')->paginate(15)->withQueryString();
 
-        // Obtener artículos según el filtro de texto
-        if ($texto == "/1" || $texto == "/2" || $texto == "/4" || $texto == "/5") {
-            $estado = str_replace("/", "", $texto);
-
-            $Artic = AsignaRevisores::join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
-                ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
-                ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-                ->where('articulos.estado', $estado)
-                ->where("articulos.id_mesa", $usuario->id_mesa)
-                ->where("asigna_revisores.id_user", $usuario->id)
-                ->select(
-                    'articulos.id_articulo',
-                    'articulos.revista',
-                    'articulos.titulo',
-                    'articulos.estado',
-                    'articulos.modalidad',
-                    'articulos.archivo',
-                    'articulos.archivo_plagio',
-                    'articulos.created_at',
-                    'articulos.updated_at',
-                    'articulos.fecha_reenvio',
-                    'mesas.descripcion',
-                    'users.id',
-                    'users.name',
-                    'users.ap_paterno',
-                    'users.email',
-                    'users.ap_materno'
-                )
-                ->orderBy('users.created_at', 'desc')
-                ->get();
-        } elseif ($texto == "/6") {
-            $Artic = DB::table('asigna_revisores')
-                ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
-                ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
-                ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-                ->where("articulos.id_mesa", $usuario->id_mesa)
-                ->where("asigna_revisores.id_user", $usuario->id)
-                ->where(function ($query) use ($texto) {
-                    $query
-                        ->orWhere('articulos.titulo', 'LIKE', '%' . $texto . '%')
-                        ->orWhere('articulos.modalidad', 'LIKE', '%' . $texto . '%')
-                        ->orWhere('articulos.revista', 'LIKE', '%' . $texto . '%');
-                })
-                ->select(
-                    'articulos.id_articulo',
-                    'articulos.revista',
-                    'articulos.titulo',
-                    'articulos.estado',
-                    'articulos.modalidad',
-                    'articulos.archivo',
-                    'articulos.archivo_plagio',
-                    'articulos.created_at',
-                    'articulos.updated_at',
-                    'articulos.fecha_reenvio',
-                    'mesas.descripcion',
-                    'users.id',
-                    'users.name',
-                    'users.ap_paterno',
-                    'users.email',
-                    'users.ap_materno'
-                )
-                ->orderBy('users.created_at', 'desc')
-                ->get();
-        } else {
-            $Artic = AsignaRevisores::join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
-                ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
-                ->join('users', 'users.id', '=', 'asigna_revisores.id_user')
-                ->where("articulos.id_mesa", $usuario->id_mesa)
-                ->where("asigna_revisores.id_user", $usuario->id)
-                ->where(function ($query) use ($texto) {
-                    $query
-                        ->orWhere('articulos.titulo', 'LIKE', '%' . $texto . '%')
-                        ->orWhere('articulos.modalidad', 'LIKE', '%' . $texto . '%')
-                        ->orWhere('articulos.revista', 'LIKE', '%' . $texto . '%');
-                })
-                ->select(
-                    'articulos.id_articulo',
-                    'articulos.revista',
-                    'articulos.titulo',
-                    'articulos.estado',
-                    'articulos.modalidad',
-                    'articulos.archivo',
-                    'articulos.archivo_plagio',
-                    'articulos.created_at',
-                    'articulos.updated_at',
-                    'articulos.fecha_reenvio',
-                    'mesas.descripcion',
-                    'users.id',
-                    'users.name',
-                    'users.email',
-                    'users.ap_paterno',
-                    'users.ap_materno'
-                )
-                ->orderBy('users.created_at', 'desc')
-                ->get();
-        }
-
-        //dd($Artic);
-
-        $autores = DB::table('articulos')
-            ->join('autores_correspondencias', 'autores_correspondencias.id_autor', '=', 'articulos.id_autor')
-            ->select('articulos.id_articulo', 'autores_correspondencias.correo')
-            ->get()
-            ->keyBy('id_articulo');
-
-        return view('articulos.index', compact('Artic', 'autores'));
+        return view('articulos.index', compact('articles', 'texto', 'state'));
     }
 
-    public function showArticulos()
+    public function showArticulos(Request $request)
     {
-        $usuario = Auth::user();
-        //dd($usuario->id);
-        $articulos = DB::table('articulos')
-            ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
-            ->join('users', 'users.id', '=', 'articulos.id_user')
-            ->leftJoin('comprobante_pagos', 'comprobante_pagos.id_articulo', '=', 'articulos.id_articulo')
-            ->where("users.id", $usuario->id)
-            ->select(
-                'articulos.id_articulo',
-                'articulos.revista',
-                'articulos.titulo',
-                'articulos.estado',
-                'articulos.modalidad',
-                'articulos.archivo',
-                'articulos.carta_aceptacion',
-                'articulos.fecha_reenvio',
-                'articulos.created_at',
-                'articulos.updated_at',
-                'mesas.descripcion',
-                'comprobante_pagos.observacion',
-                'users.id',
-            )
-            ->orderBy('articulos.created_at', 'desc')
-            ->get();
-        //dd($articulos);
-        return view('enviar_articulo.lista_articulos', compact('articulos'));
+        $texto = trim((string) $request->query('texto'));
+        $articulos = Articulo::inProcess()->where('id_user', $request->user()->id)
+            ->with(['mesas', 'pago', 'ultimaCarta'])
+            ->when($texto !== '', fn ($query) => $query->where('titulo', 'like', "%{$texto}%"))
+            ->latest()->orderByDesc('id_articulo')->paginate(15)->withQueryString();
+
+        return view('enviar_articulo.lista_articulos', compact('articulos', 'texto'));
     }
 
     public function showUpdateFiles()
     {
-        $Artic = DB::table('articulos')
-            ->where('id_user', auth()->user()->id)
+        $articles = Articulo::where('id_user', auth()->id())
+            ->whereIn('estado', [0, Articulo::FILE_CORRECTION])->where('archivos_bloqueados', false)
+            ->with('mesas')->latest()->paginate(15);
 
-            ->whereIn('estado', [0, 4, 5])
-
-            ->get();
-
-        return view('articulos.update_files', compact('Artic'));
+        return view('articulos.update_files', compact('articles'));
     }
 
-    public function updateFiles(Request $request, $id_articulo)
+    public function updateFiles(Request $request, int $id_articulo)
     {
-        $articulo = Articulo::findOrFail($id_articulo);
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $id_articulo) {
+            $article = Articulo::where('id_user', $request->user()->id)->lockForUpdate()->findOrFail($id_articulo);
+            abort_unless(in_array((int) $article->estado, [0, Articulo::FILE_CORRECTION], true) && !$article->archivos_bloqueados, 409,
+                'Los archivos quedan bloqueados desde la primera asignación a un evaluador.');
+            $request->validate([
+                'articulo' => 'nullable|required_without_all:antiplagio,declaratoria_ia|file|mimes:doc,docx|max:10240',
+                'antiplagio' => 'nullable|array|min:1|max:10',
+                'antiplagio.*' => 'required|file|mimes:pdf|max:5120',
+                'declaratoria_ia' => ($article->declaratoria_ia ? 'nullable' : 'required') . '|file|mimes:pdf|max:5120',
+            ], [
+                'articulo.required_without_all' => 'Selecciona al menos un archivo para actualizar.',
+                'antiplagio.max' => 'Puedes cargar hasta 10 PDF de similitud.',
+                'antiplagio.*.mimes' => 'Cada reporte de similitud debe ser un PDF.',
+                'antiplagio.*.max' => 'Cada reporte de similitud debe pesar como máximo 5 MB.',
+                'declaratoria_ia.required' => 'Debes cargar la declaratoria de IA en PDF.',
+            ]);
 
-
-        // Solo permitir estados 0, 4 o 5
-        if (!in_array($articulo->estado, [0, 4, 5])) {
-            return redirect()->back()->with('error', 'No puedes actualizar los archivos porque el artículo no está en un estado permitido.');
-
-        }
-
-        // Verificar que el usuario sea el dueño del artículo
-        if (auth()->user()->id != $articulo->id_user) {
-            return redirect()->back()->with('error', 'No tienes permiso para actualizar este artículo.');
-        }
-
-        // Validaciones según estado
-        $rules = [
-            'articulo' => 'nullable|mimes:doc,docx|max:5120',
-            'antiplagio' => 'nullable|mimes:pdf|max:5120',
-        ];
-
-        // Estado 0: artículo obligatorio
-        if ($articulo->estado == 0) {
-            $rules['articulo'] = 'required|mimes:doc,docx|max:5120';
-        }
-
-        // Estado 4 o 5: solo antiplagio obligatorio
-        if (in_array($articulo->estado, [4, 5])) {
-            $rules['articulo'] = 'nullable';
-            $rules['antiplagio'] = 'required|mimes:pdf|max:5120';
-        }
-
-        $request->validate($rules, [
-            'articulo.required' => 'Debes subir el archivo artículo.',
-            'articulo.mimes' => 'El archivo artículo debe ser un documento Word (.doc o .docx).',
-            'articulo.max' => 'El archivo artículo no debe exceder 5MB.',
-            'antiplagio.required' => 'Debes subir el archivo antiplagio.',
-            'antiplagio.mimes' => 'El archivo antiplagio debe ser un PDF.',
-            'antiplagio.max' => 'El archivo antiplagio no debe exceder 5MB.',
-        ]);
-
-        // Subir archivo artículo
-        if ($request->hasFile('articulo') && in_array($articulo->estado, [0])) {
-            if ($articulo->archivo) {
-                Storage::disk('public')->delete($articulo->archivo);
+            if ($request->hasFile('articulo')) {
+                $article->archivo = $files->store($request->file('articulo'), 'articulos');
             }
-            $articulo->archivo = $request->file('articulo')->store('articulos', 'public');
-        }
-
-        // Subir archivo antiplagio
-        if ($request->hasFile('antiplagio')) {
-            if ($articulo->archivo_plagio) {
-                Storage::disk('public')->delete($articulo->archivo_plagio);
+            if ($request->hasFile('antiplagio')) {
+                $reports = $this->distinctSimilarityReports($request->file('antiplagio'), 'antiplagio');
+                $article->archivo_plagio = $files->store($reports[0], 'similitud');
+                DB::table('article_similarity_files')->where('article_id', $id_articulo)->delete();
+                $this->storeSupplementalSimilarity($files, $id_articulo, $reports);
             }
-            $articulo->archivo_plagio = $request->file('antiplagio')->store('antiplagios', 'public');
-        }
+            if ($request->hasFile('declaratoria_ia')) {
+                $article->declaratoria_ia = $files->store($request->file('declaratoria_ia'), 'declaratorias-ia');
+            }
+            $article->estado = 0;
+            $article->save();
+        });
 
-        $articulo->save();
-
-        return redirect()->back()->with('success', 'Los archivos han sido actualizados exitosamente.');
+        return back()->with('success', 'Archivos actualizados.');
     }
 
     public function articAdministrador(Request $request)
@@ -267,6 +122,7 @@ class ArticuloController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where('articulos.estado', 1)
                 ->select(
@@ -290,6 +146,7 @@ class ArticuloController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where('articulos.estado', 2)
                 ->select(
@@ -313,6 +170,7 @@ class ArticuloController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->whereIn('articulos.estado', [3,4])
                 ->select(
@@ -336,6 +194,7 @@ class ArticuloController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where(function ($query) use ($texto) {
                     $query->WhereRaw("CONCAT(users.name, ' ', users.ap_paterno, ' ',users.ap_materno) LIKE ?", ['%' . $texto . '%'])
@@ -364,6 +223,7 @@ class ArticuloController extends Controller
             $Artic = DB::table('asigna_revisores')
                 ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where('articulos.estado', 5)
                 ->select(
@@ -387,6 +247,7 @@ class ArticuloController extends Controller
             $Artic = DB::table('articulos')
                 ->join('comprobante_pagos', 'articulos.id_articulo', '=', 'comprobante_pagos.id_articulo')
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where('articulos.estado', 1) // Solo artículos aceptados
                 ->where('estado_pago', 1)
@@ -414,6 +275,7 @@ class ArticuloController extends Controller
                 // ->join('articulos', 'articulos.id_articulo', '=', 'asigna_revisores.id_articulo')
 
                 ->join('mesas', 'mesas.id_mesa', 'articulos.id_mesa')
+                ->where(fn ($query) => $query->whereNull('articulos.estado')->orWhere('articulos.estado', '!=', Articulo::WITHDRAWN))
                 ->join('users', 'users.id', '=', 'articulos.id_user')
                 ->where(function ($query) use ($texto) {
                     $query->WhereRaw("CONCAT(users.name, ' ', users.ap_paterno, ' ',users.ap_materno) LIKE ?", ['%' . $texto . '%'])
@@ -459,17 +321,15 @@ class ArticuloController extends Controller
         }
 
         $articulosConPagos = $pagos->pluck('id_articulo')->toArray();
-        //dd($articulosConPagos);
-        foreach ($Artic as $articulo) {
-            $articulo->archivoDerechoExistente = ArchivosDerechos::where('id_articulo', $articulo->id_articulo)->exists();
-        }
+        $expedientes = Articulo::with('ultimaCarta')->whereKey($Artic->pluck('id_articulo')->unique())
+            ->get()->keyBy('id_articulo');
         $autores = DB::table('articulos')
             ->join('autores_correspondencias', 'autores_correspondencias.id_autor', '=', 'articulos.id_autor')
             ->select('articulos.id_articulo', 'autores_correspondencias.correo', 'autores_correspondencias.nom_autor', 'autores_correspondencias.ap_autor', 'autores_correspondencias.am_autor', 'autores_correspondencias.tel')
             ->get()
             ->keyBy('id_articulo');
 
-        return view('administrador.articulos_revisores', compact('Artic', 'pagos', 'comprobanteUrls', 'articulosConPagos', 'autores'));
+        return view('administrador.articulos_revisores', compact('Artic', 'pagos', 'comprobanteUrls', 'articulosConPagos', 'autores', 'expedientes'));
     }
 
     public function exportarArticulos(Request $request)
@@ -486,37 +346,15 @@ class ArticuloController extends Controller
      */
     public function create()
     {
-        $mesas = Mesa::all();
-        $autor = User::all();
-        //$articulos=Articulo::all();
-        $articulos = DB::table('articulos')
-            ->join('mesas', 'articulos.id_mesa', '=', 'mesas.id_mesa')
-            ->where('id_user', '=', Auth::user()->id)
-            ->select('articulos.*', 'mesas.*')
-            ->orderByDesc('id_articulo')
-            ->get();
-        //dd($articulos);
-        //dd( auth()->user()->id);
-        //dd( auth()->user()->name);
-        return view('enviar_articulo.create', compact('mesas', 'articulos'));
-    }
+        if (!PeriodoArticulo::active()->exists()) {
+            return redirect()->route('show.art')->with('error', 'La recepción de artículos está cerrada.');
+        }
 
-    public function sendEmail($mail)
-    {
-        // dd($mail);
-        $details = [
-            'title' => 'Correo de AppIngeco ',
-            'body' => 'Recuerda que te estaremos enviando por correo tus resultados,
-            en caso de ser aprobado
-            tendrás que realizar el pago y la presentacion para recibir
-            tus constancias'
-        ];
-        Mail::to($mail)->queue(new ArticlesMail($details));
-        //return new  ArticlesMail ($details);//Para probarlo local el mensaje
-        return "Correo Electronico ENVIADO";
-    }
-    public function changeValueArticles()
-    {
+        $mesas = Mesa::orderBy('descripcion')->get();
+
+        $options = DB::table('submission_options')->where('active', true)->orderBy('label')->get()->groupBy('type');
+
+        return view('enviar_articulo.create', compact('mesas', 'options'));
     }
 
     /**
@@ -525,20 +363,28 @@ class ArticuloController extends Controller
      * @param  \Illuminate\Http\Request  $request
      * @return \Illuminate\Http\Response
      */
-        public function store(Request $request)
+    public function store(Request $request)
     {
+        $reports = $request->files->get('archivo_plagio');
+        if ($reports instanceof \Symfony\Component\HttpFoundation\File\UploadedFile) {
+            $request->files->set('archivo_plagio', [$reports]);
+        }
         // Validación de los datos del formulario
         $request->validate([
-            'revista' => 'required',
-            'titulo' => 'required|unique:articulos',
-            'archivo' => 'required|file|mimes:docx',
-            'archivo_plagio' => 'required|file|mimes:pdf',
-            'id_mesa' => 'nullable|exists:mesas,id_mesa',
-            'modalidad' => 'required',
-            'nom_autor' => 'required|string',
-            'ap_autor' => 'required|string',
-            'am_autor' => 'required|string',
-            'correo' => 'required|email',
+            'revista' => ['required', 'string', \Illuminate\Validation\Rule::exists('submission_options', 'label')
+                ->where('type', 'revista')->where('active', true)],
+            'titulo' => 'required|string|max:255|unique:articulos',
+            'archivo' => 'required|file|mimes:docx|max:10240',
+            'archivo_plagio' => 'required|array|min:1|max:10',
+            'archivo_plagio.*' => 'required|file|mimes:pdf|max:5120',
+            'declaratoria_ia' => 'required|file|mimes:pdf|max:5120',
+            'id_mesa' => 'required|integer|exists:mesas,id_mesa,deleted_at,NULL',
+            'modalidad' => ['required', 'string', \Illuminate\Validation\Rule::exists('submission_options', 'label')
+                ->where('type', 'modalidad')->where('active', true)],
+            'nom_autor' => 'required|string|max:255',
+            'ap_autor' => 'required|string|max:255',
+            'am_autor' => 'required|string|max:255',
+            'correo' => 'required|email|max:255',
             'tel' => 'required|numeric|digits:10',
         ], [
             'revista.required' => 'Es necesario seleccionar una revista.',
@@ -551,7 +397,10 @@ class ArticuloController extends Controller
             'archivo.mimes' => 'El archivo debe estar en formato DOCX.',
             'archivo_plagio.required' => 'Debe adjuntar el archivo de plagio.',
             'archivo_plagio.file' => 'El archivo de plagio debe ser un documento.',
-            'archivo_plagio.max' => 'El tamaño del archivo de plagio no puede superar los 5 MB.',
+            'archivo_plagio.max' => 'Puedes adjuntar hasta 10 reportes de similitud.',
+            'archivo_plagio.*.max' => 'Cada reporte de similitud debe pesar como máximo 5 MB.',
+            'archivo_plagio.*.mimes' => 'Cada reporte de similitud debe ser un PDF.',
+            'declaratoria_ia.required' => 'Adjunta la declaratoria de IA en PDF.',
             'archivo_plagio.size' => 'El tamaño del archivo de plagio no puede superar los 5 MB.',
             'archivo_plagio.mimes' => 'El archivo de plagio debe estar en formato PDF.',
             'id_mesa.exists' => 'La mesa seleccionada no es válida.',
@@ -571,167 +420,170 @@ class ArticuloController extends Controller
 
 
 
-        /*$request->validate([
-            'archivo' => 'required|file|size:5242880|mimes:docx',
-            'archivo_plagio' => 'required|file|size:5242880|mimes:pdf',
-        ], [
-            'archivo.required' => 'Debe adjuntar un archivo para el artículo.',
-            'archivo.file' => 'El archivo debe ser un documento.',
-            'archivo.size' => 'El tamaño del archivo no puede superar los 5 MB.',
-            'archivo.mimes' => 'El archivo debe estar en formato DOCX.',
-            'archivo_plagio.required' => 'Debe adjuntar el archivo de plagio.',
-            'archivo_plagio.file' => 'El archivo de plagio debe ser un documento.',
-            'archivo_plagio.size' => 'El tamaño del archivo de plagio no puede superar los 5 MB.',
-            'archivo_plagio.mimes' => 'El archivo de plagio debe estar en formato PDF.',
-        ]);*/
+        $reports = $this->distinctSimilarityReports($request->file('archivo_plagio'), 'archivo_plagio');
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $reports) {
+            $period = PeriodoArticulo::active()->orderBy('id_periodo')->lockForUpdate()->first();
+            if (!$period) {
+                throw ValidationException::withMessages(['periodo' => 'La recepción de artículos está cerrada.']);
+            }
 
-        // Manejo del archivo principal
-        $archivo = $request->file('archivo')->store('archivos/articulos', 'public');
+            $contact = AutoresCorrespondencia::withTrashed()->firstOrCreate(['correo' => $request->correo], [
+                'nom_autor' => $request->nom_autor,
+                'ap_autor' => $request->ap_autor,
+                'am_autor' => $request->am_autor,
+                'tel' => $request->tel,
+            ]);
+            if ($contact->trashed()) {
+                $contact->restore();
+            }
 
-        // Manejo del archivo de plagio
-        $archivoPlagio = $request->file('archivo_plagio')->store('archivos/plagio', 'public');
+            $article = Articulo::create([
+                'revista' => $request->revista,
+                'titulo' => $request->titulo,
+                'archivo' => $files->store($request->file('archivo'), 'articulos'),
+                'archivo_plagio' => $files->store($reports[0], 'similitud'),
+                'modalidad' => $request->modalidad,
+                'id_mesa' => $request->id_mesa,
+                'id_user' => $request->user()->id,
+                'id_autor' => $contact->id_autor,
+                'id_periodo' => $period->id_periodo,
+                'carta_aceptacion' => '',
+                'declaratoria_ia' => $files->store($request->file('declaratoria_ia'), 'declaratorias-ia'),
+            ]);
+            $this->storeSupplementalSimilarity($files, $article->id_articulo, $reports);
+            OperationalMail::queue($contact->correo, new ArticulosEmail($article->titulo, $article->revista, $article->modalidad));
+        });
 
-
-        $autor = AutoresCorrespondencia::create([
-            'correo' => $request->correo,
-            'nom_autor' => $request->nom_autor,
-            'ap_autor' => $request->ap_autor,
-            'am_autor' => $request->am_autor,
-            'tel' => $request->tel,
-        ]);
-
-        // Crear el artículo
-        $articulo = Articulo::create([
-            'revista' => $request->revista,
-            'titulo' => $request->titulo,
-            'archivo' => $archivo, // Se guarda la ruta completa
-            'archivo_plagio' => $archivoPlagio, // Se guarda la ruta completa
-            'modalidad' => $request->modalidad,
-            'id_mesa' => $request->id_mesa,
-            'id_user' => auth()->user()->id,
-            'id_autor' => $autor->id_autor,
-        ]);
-
-        Mail::to($autor->correo)->send(new ArticulosEmail($articulo->titulo, $articulo->revista, $articulo->modalidad));
-
-        return redirect()->route('enviar_articulo.create')->with('success', 'Artículo registrado correctamente, los revisores se pondrán en contacto con el autor de correspondencia por medio del correo electrónico proporcionado.');
+        return redirect()->route('show.art')->with('success', 'Artículo registrado. El correo de confirmación está en cola.');
     }
 
+    private function distinctSimilarityReports(array $reports, string $field): array
+    {
+        $hashes = array_map(fn ($report) => hash_file('sha256', $report->getPathname()), $reports);
+        if (count(array_unique($hashes)) !== count($reports)) {
+            throw ValidationException::withMessages([$field => 'Selecciona cada reporte de similitud una sola vez. Hay PDF idénticos en la carga.']);
+        }
 
+        return array_values($reports);
+    }
 
+    private function storeSupplementalSimilarity(ExpedienteFiles $files, int $articleId, array $reports): void
+    {
+        foreach (array_slice($reports, 1) as $report) {
+            DB::table('article_similarity_files')->insert([
+                'article_id' => $articleId,
+                'path' => $files->store($report, 'similitud'),
+            ]);
+        }
+    }
 
     public function download($id_articulo)
     {
         $articulo = Articulo::findOrFail($id_articulo);
-        $userType = Auth::user()->user_type ?? null;
+        abort_unless($articulo->canBeViewedBy(auth()->user()), 403);
+        $file = ExpedienteFiles::path($articulo->archivo);
+        abort_if($file === null, 404, 'El archivo del artículo no está disponible.');
 
-        $pathToFile = storage_path('app/public/' . $articulo->archivo);
-
-        if (!file_exists($pathToFile)) {
-            return redirect()->back()->with('error', 'El archivo del artículo no se encuentra disponible.');
+        if (auth()->user()->activeRole() === UserRole::REVIEWER) {
+            Articulo::whereKey($id_articulo)->where('estado', 4)->update(['estado' => 3]);
         }
 
-        // Actualizar el estado del artículo solo si el tipo de usuario es 2.
-        if ($userType == 2 && $articulo->estado == 4) {
-            $articulo->update(['estado' => '3']);
-        }
-
-        return response()->download($pathToFile);
+        return response()->download($file);
     }
 
     public function downloadPlagio($id_articulo)
     {
-        $articulo = Articulo::findOrFail($id_articulo);
-        $pathToFile = storage_path('app/public/' . $articulo->archivo_plagio);
+        return $this->downloadField($id_articulo, 'archivo_plagio');
+    }
 
-        if (!file_exists($pathToFile)) {
-            return redirect()->back()->with('error', 'El archivo de antiplagio no se encuentra disponible.');
-        }
+    public function downloadExtraSimilarity(int $article, int $report)
+    {
+        $record = Articulo::findOrFail($article);
+        abort_unless($record->canBeViewedBy(auth()->user()), 403);
+        $file = DB::table('article_similarity_files')->where('article_id', $article)->find($report);
+        abort_if(!$file, 404);
 
-        return response()->download($pathToFile);
+        return ExpedienteFiles::download($file->path);
+    }
+
+    public function downloadAiDeclaration(int $id_articulo)
+    {
+        return $this->downloadField($id_articulo, 'declaratoria_ia');
+    }
+
+    public function downloadRejectionLetter(int $id_articulo)
+    {
+        return $this->downloadField($id_articulo, 'carta_rechazo');
+    }
+
+    public function downloadRevision(int $id_articulo)
+    {
+        $article = Articulo::findOrFail($id_articulo);
+        abort_unless($article->canBeViewedBy(auth()->user()), 403);
+        $path = DB::table('article_revisions')->where('article_id', $id_articulo)->latest('id')->value('path');
+
+        return ExpedienteFiles::download($path);
     }
 
     public function downloadCarta($id_articulo)
     {
-        $articulo = Articulo::findOrFail($id_articulo);
-        $pathToFile = storage_path('app/public/' . $articulo->carta_aceptacion);
-
-        if (!file_exists($pathToFile)) {
-            return redirect()->back()->with('error', 'La carta de aceptación no se encuentra disponible.');
-        }
-
-        return response()->download($pathToFile);
+        return $this->downloadField($id_articulo, 'carta_aceptacion');
     }
 
     public function downloadEvaluacion($id_articulo)
     {
-        $articulo = Articulo::findOrFail($id_articulo);
-        $pathToFile = storage_path('app/public/' . $articulo->archivo_evaluacion);
+        return $this->downloadField($id_articulo, 'archivo_evaluacion');
+    }
 
-        if (!file_exists($pathToFile)) {
-            return redirect()->back()->with('error', 'El archivo de evaluación no se encuentra disponible.');
-        }
+    private function downloadField(int $id, string $field)
+    {
+        $article = Articulo::findOrFail($id);
+        abort_unless($article->canBeViewedBy(auth()->user()), 403);
 
-        return response()->download($pathToFile);
+        return ExpedienteFiles::download($article->$field);
     }
 
     public function downloadArchivoDerecho($id_articulo)
     {
-        $articulo = Articulo::findOrFail($id_articulo);
+        $article = Articulo::findOrFail($id_articulo);
+        abort_unless($article->canBeViewedBy(auth()->user()), 403);
 
-        $archivoDerecho = ArchivosDerechos::where('id_articulo', $articulo->id_articulo)->firstOrFail();
-        $pathToFile = storage_path('app/public/' . $archivoDerecho->archivo_derecho);
-
-        if (!file_exists($pathToFile)) {
-            return abort(404, 'Archivo no encontrado');
-        }
-
-        return response()->download($pathToFile);
+        return ExpedienteFiles::download($article->derechos()->latest('id_derecho')->firstOrFail()->archivo_derecho);
     }
-
 
     public function download_zip()
     {
+        $user = auth()->user();
+        abort_unless($user->activeRole() === UserRole::REVIEWER, 403);
+        $mesa = $user->mesaForRole(UserRole::REVIEWER);
+        abort_if($mesa === null, 403);
+
+        $articulos = Articulo::assignedToReviewer($user)->get();
+        $path = tempnam(sys_get_temp_dir(), 'ingeco-');
+        abort_if($path === false, 500);
         $zip = new ZipArchive();
-        $filename = 'articulos.zip';
-        if ($zip->open(storage_path($filename), ZipArchive::CREATE) === TRUE) {
-            $files = File::files(storage_path('app/public/archivos/articulos'));
-            $i = 0;
-            foreach ($files as $key => $value) {
-                $relativeNameInZipFile = basename($value);
-                //dd($relativeNameInZipFile);
-                if (Articulo::where("archivo", "like", "%" . $relativeNameInZipFile . "%")->where("id_mesa", auth()->user()->id_mesa)->get()->count() > 0) {
-                    $zip->addFile($value, $relativeNameInZipFile);
-                    $i++;
+
+        try {
+            abort_unless($zip->open($path, ZipArchive::OVERWRITE) === true, 500);
+            $count = 0;
+            foreach ($articulos as $articulo) {
+                $file = ExpedienteFiles::path($articulo->archivo);
+                if ($file && $zip->addFile($file, basename($file))) {
+                    $count++;
                 }
             }
-            //dd($i);
-            $zip->close();
+
+            $closed = $zip->close();
+            abort_if($count === 0, 404, 'No hay artículos disponibles para descargar.');
+            abort_unless($closed, 500);
+
+            return Response::download($path, 'articulos.zip')->deleteFileAfterSend(true);
+        } catch (\Throwable $exception) {
+            if (is_file($path)) {
+                unlink($path);
+            }
+            throw $exception;
         }
-        return Response::download(storage_path($filename), $filename, ["Content-Type: application/zip"])->deleteFileAfterSend(true);
-        //dd(public_path($filename));
-        //return response()->download(storage_path($filename)->deleteFileAfterSend(true));
-    }
-
-    /**
-     * Display the specified resource.
-     *
-     * @param  \App\Models\Articulo  $articulo
-     * @return \Illuminate\Http\Response
-     */
-    public function show(Articulo $articulo)
-    {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     *
-     * @param  \App\Models\Articulo  $articulo
-     * @return \Illuminate\Http\Response
-     */
-    public function edit(Articulo $articulo)
-    {
     }
 
     /**
@@ -743,187 +595,68 @@ class ArticuloController extends Controller
      */
     public function update(Request $request, Articulo $evaluar_art)
     {
-        // Validar el estado
-        $validated = $request->validate([
-            'estado' => 'required|integer',
+        abort_unless($evaluar_art->canBeReviewedBy($request->user()), 403);
+
+        $data = $request->validate([
+            'estado' => 'required|integer|in:1,2,5',
+            'archivo' => 'prohibited',
+            'archivo_evaluacion' => 'required|file|mimes:pdf|max:10240',
+            'carta_aceptacion' => 'exclude_unless:estado,1|required|file|mimes:pdf|max:10240',
+            'carta_rechazo' => 'exclude_unless:estado,2|required|file|mimes:pdf|max:10240',
+        ], [
+            'archivo_evaluacion.required' => 'Adjunta la evaluación en PDF antes de enviar.',
+            'carta_aceptacion.required' => 'Adjunta la carta de aceptación en PDF.',
+            'carta_rechazo.required' => 'Adjunta la carta de rechazo en PDF.',
         ]);
+        $state = (int) $data['estado'];
 
-        // Validar archivos según el estado
-        $rules = [];
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $evaluar_art, $state) {
+            $article = Articulo::lockForUpdate()->findOrFail($evaluar_art->id_articulo);
+            abort_unless($article->canBeReviewedBy($request->user()), 403);
+            abort_unless(in_array((int) $article->estado, [3, 4], true), 409, 'El artículo ya tiene dictamen o no está en revisión.');
 
-        if ($validated['estado'] == 5) {
-            // Si el estado es 5 (Aceptar con condiciones), validar archivo .doc o .docx
-            $rules['archivo'] = 'nullable|file|mimes:doc,docx|max:10240';
-        } elseif (in_array($validated['estado'], [1, 2])) {
-            // Si el estado es 1 (Aceptado) o 2 (Rechazado), validar archivo en formato PDF
-            $rules['archivo'] = 'nullable|file|mimes:pdf|max:10240';
-        }
+            $article->estado = $state;
+            $article->archivo_evaluacion = $files->store($request->file('archivo_evaluacion'), 'evaluaciones');
+            $article->carta_aceptacion = $state === 1 ? $files->store($request->file('carta_aceptacion'), 'cartas') : '';
+            $article->carta_rechazo = $state === 2 ? $files->store($request->file('carta_rechazo'), 'cartas') : null;
+            $article->save();
 
-        // Validar archivo de evaluación en PDF (independientemente del estado)
-        $rules['archivo_evaluacion'] = 'nullable|file|mimes:pdf|max:10240';
+            $mail = match ($state) {
+                1 => ArticulosAceptadosEmail::class,
+                2 => ArticulosRechazadosEmail::class,
+                5 => ArticulosAceptadosCambiosEmail::class,
+            };
+            OperationalMail::queue($article->autorCorrespondencia?->correo, new $mail($article->titulo, $article->revista, $article->modalidad));
+        });
 
-        // Validar carta de aceptación solo para estado 1 (Aceptado)
-        if ($validated['estado'] == 1) {
-            $rules['carta_aceptacion'] = 'nullable|file|mimes:pdf|max:10240';
-        }
-
-        // Validar los archivos usando las reglas dinámicas
-        $validatedFiles = $request->validate($rules);
-
-        // Actualizar el estado del artículo
-        $evaluar_art->update([
-            'estado' => $validated['estado'],
-        ]);
-
-        // Manejar los correos según el estado
-        $autor = $evaluar_art->autorCorrespondencia;
-
-        if ($validated['estado'] == 1) {
-            // Enviar correo de artículo aceptado
-            Mail::to($autor->correo)->send(new ArticulosAceptadosEmail(
-                $evaluar_art->titulo,
-                $evaluar_art->revista,
-                $evaluar_art->modalidad
-            ));
-        }
-
-        if ($validated['estado'] == 2) {
-            // Enviar correo de artículo rechazado
-            Mail::to($autor->correo)->send(new ArticulosRechazadosEmail(
-                $evaluar_art->titulo,
-                $evaluar_art->revista,
-                $evaluar_art->modalidad
-            ));
-        }
-
-        if ($validated['estado'] == 5) {
-            // Enviar correo de artículo aceptado con cambios
-            Mail::to($autor->correo)->send(new ArticulosAceptadosCambiosEmail(
-                $evaluar_art->titulo,
-                $evaluar_art->revista,
-                $evaluar_art->modalidad
-            ));
-
-            // Manejar el archivo del artículo (.doc o .docx) solo si el estado es 5
-            if ($request->hasFile('archivo')) {
-                $file = $request->file('archivo')->store('archivos/articulos', 'public');
-                $evaluar_art->update([
-                    'archivo' => $file,
-                ]);
-            }
-        }
-
-        // Manejar el archivo de evaluación (PDF)
-        if ($request->hasFile('archivo_evaluacion')) {
-            $file = $request->file('archivo_evaluacion')->store('archivos/evaluaciones', 'public');
-            $evaluar_art->update([
-                'archivo_evaluacion' => $file,
-            ]);
-        }
-
-        // Manejar la carta de aceptación (solo para estado 1)
-        if ($validated['estado'] == 1 && $request->hasFile('carta_aceptacion')) {
-            $file = $request->file('carta_aceptacion')->store('archivos/cartas', 'public');
-            $evaluar_art->update([
-                'carta_aceptacion' => $file,
-            ]);
-        }
-
-        return redirect()->back()->with('success', 'Artículo evaluado con éxito.');
+        return redirect()->route('list.art', ['estado' => 'todos'])->with('success', 'Evaluación publicada. El correo al autor quedó en cola.');
     }
-
-
-    public function updateArchivo(Request $request, Articulo $articulo)
+    public function submitRevision(Request $request, int $id_articulo)
     {
-        $validated = $request->validate([
-            'archivo' => 'required|file|mimes:doc,docx|max:10240',
-        ],[
-            'archivo.required' => 'Debes seleccionar un archivo',
-            'archivo.max' => 'El tamaño máximo es de 10MB.'
-        ]);
+        $request->validate(['revision' => 'required|file|mimes:doc,docx|max:10240']);
 
-        if ($request->hasFile('archivo')) {
-            // Almacenar el archivo
-            $file = $request->file('archivo')->store('archivos/articulos', 'public');
-
-            // Actualizar el artículo
-            $articulo->update([
-                'archivo' => $file,
-                'fecha_reenvio' => now(),
-                'estado'=>4,
-            ]);
-        }
-
-        // Obtener el revisor asignado al artículo desde la tabla asigna_revisores
-        $asignacion = DB::table('asigna_revisores')->where('id_articulo', $articulo->id_articulo)->first();
-        if ($asignacion) {
-            $revisor = DB::table('users')->where('id', $asignacion->id_user)->first();
-
-            if ($revisor) {
-                // Enviar el correo al revisor
-                Mail::to($revisor->email)->send(new ReenvioArticulosEmail(
-                    $articulo->titulo,
-                    $articulo->revista,
-                    $articulo->modalidad
-                ));
-            }
-        }
-
-        return redirect()->back()->with('success', 'Artículo reenviado con éxito.');
-    }
-
-
-    /**
-     * Remove the specified resource from storage.
-     *
-     * @param  \App\Models\Articulo  $id
-     * @return \Illuminate\Http\Response
-     */
-    public function destroy($id)
-    {
-        //dd($id);
-        //$elimina = Articulo::find($articulo);
-        //$eliminar = Articulo::find($articulo);
-        //$eliminar->delete();
-        $articuloRevisor = DB::table("asigna_revisores")
-            ->where('id_Articulo', $id);
-        $articuloRevisor->delete();
-        $articulo = Articulo::findOrFail($id);
-        $articulo->delete();
-
-
-        return redirect()->back()->with('success', 'Articulo eliminado definitivamente');
-    }
-
-    /*public function regresarPago(Request $request, $id_articulo)
-    {
-        $request->validate([
-            'observacion' => 'required|string|max:255',
-        ],[
-            'observacion.required' => 'Debe escribir al menos una observación que tenga el pago.',
-            'observacion.max' => 'La observación no debe sobrepasar los 255 carácteres.'
-        ]);
-
-        $comprobante = ComprobantePago::where('id_articulo', $id_articulo)->first();
-
-        if ($comprobante) {
-            $comprobante->deleted_at = now(); // Marca el comprobante como eliminado
-            $comprobante->observacion = $request->observacion; // Guarda la observación
-
-            if ($comprobante->constancia_fiscal) {
-                Storage::delete($comprobante->constancia_fiscal);
+        ExpedienteFiles::transaction(function (ExpedienteFiles $files) use ($request, $id_articulo) {
+            $article = Articulo::where('id_user', $request->user()->id)->lockForUpdate()->findOrFail($id_articulo);
+            abort_unless((int) $article->estado === 5, 409, 'Solo se admite una versión corregida cuando el dictamen solicita cambios.');
+            $reviewers = User::forMesaRole(UserRole::REVIEWER)->whereNotNull('email_verified_at')
+                ->where('user_roles.mesa_id', $article->id_mesa)
+                ->whereIn('users.id', $article->reviewAssignments()->select('id_user'))->get();
+            if ($reviewers->isEmpty()) {
+                throw ValidationException::withMessages(['revision' => 'El expediente requiere un árbitro vigente antes de reenviar.']);
             }
 
-            $comprobante->constancia_fiscal = null;
-            $comprobante->save();
+            DB::table('article_revisions')->insert([
+                'article_id' => $article->id_articulo,
+                'path' => $files->store($request->file('revision'), 'versiones'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $article->update(['estado' => 4, 'fecha_reenvio' => now()]);
+            foreach ($reviewers as $reviewer) {
+                OperationalMail::queue($reviewer->email, new ReenvioArticulosEmail($article->titulo, $article->revista, $article->modalidad));
+            }
+        });
 
-            Session::flash('success', 'Pago regresado exitosamente.');
-        } else {
-            Session::flash('error', 'No se encontró el comprobante de pago.');
-        }
-
-        return redirect()->back();
-    }*/
-
-
+        return back()->with('success', 'Versión corregida enviada. El aviso al árbitro quedó en cola.');
+    }
 }

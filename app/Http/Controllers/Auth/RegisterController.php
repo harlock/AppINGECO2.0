@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Providers\RouteServiceProvider;
 use App\Models\User;
+use App\Models\UserRole;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Auth\RegistersUsers;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -51,6 +53,8 @@ class RegisterController extends Controller
     {
         return Validator::make($data, [
             'name' => ['required', 'string', 'max:255'],
+            'ap_paterno' => ['required', 'string', 'max:255'],
+            'ap_materno' => ['required', 'string', 'max:255'],
             'telefono' => ['required', 'numeric', 'digits:10'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
@@ -76,14 +80,19 @@ class RegisterController extends Controller
      */
     protected function create(array $data)
     {
-        return User::create([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'ap_paterno'=>$data['ap_paterno'],
-            'ap_materno'=>$data['ap_materno'],
-            'telefono'=>$data['telefono'],
+        return DB::transaction(function () use ($data) {
+            $user = User::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'ap_paterno' => $data['ap_paterno'],
+                'ap_materno' => $data['ap_materno'],
+                'telefono' => $data['telefono'],
 
-            'password' => Hash::make($data['password']),
-        ]);
+                'password' => Hash::make($data['password']),
+            ]);
+            $user->roles()->insert(['user_id' => $user->id, 'role' => UserRole::AUTHOR]);
+
+            return $user;
+        });
     }
 }

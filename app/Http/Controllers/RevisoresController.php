@@ -4,10 +4,9 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\User;
+use App\Models\UserRole;
 use App\Models\Mesa;
 
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 
 class RevisoresController extends Controller
 {
@@ -18,14 +17,11 @@ class RevisoresController extends Controller
      */
     public function index(Request $request)
     {
-        $usuario = Auth::user();
-        //dd($usuario->id_mesa);
-        $usuariosRegistrados = User::where("user_type", 2)
-            ->where("id_mesa", null)
-            ->get();
-        $usuariosAsignados = User::join("mesas", "mesas.id_mesa", "users.id_mesa")
-            ->where("user_type", 2)
-            ->get();
+        $usuariosRegistrados = User::forMesaRole(UserRole::REVIEWER)
+            ->whereNull('user_roles.mesa_id')->get();
+        $usuariosAsignados = User::forMesaRole(UserRole::REVIEWER)
+            ->join('mesas', 'mesas.id_mesa', '=', 'user_roles.mesa_id')
+            ->addSelect('mesas.descripcion')->get();
         $mesas = Mesa::all();
 
         //dd($filtro_usuarios);
