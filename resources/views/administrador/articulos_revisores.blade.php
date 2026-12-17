@@ -86,7 +86,7 @@
 
 
                                 <th class="font-bold text-center">Modalidad</th>
-                                <th class="font-bold text-center">Estado</th>
+                                <th class="font-bold text-center">Proceso y pendiente</th>
                                 <th class="font-bold text-center">Archivos descargables</th>
                                 <th class="font-bold text-center">Comprobantes de pago</th>
                             </tr>
@@ -129,6 +129,7 @@
                                     </td>
                                     <td class="t-wrap text-break">
                                         <x-article-status :state="$articu->estado" />
+                                        @include('administrador.pendiente-trabajo', ['expediente' => $expedientes->get($articu->id_articulo)])
                                     </td>
 
 

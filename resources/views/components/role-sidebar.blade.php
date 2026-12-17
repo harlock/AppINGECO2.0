@@ -28,12 +28,18 @@
             ['actualizar_archivos', 'Actualizar archivos'],
             ['withdrawals.archive', 'Artículos retirados'],
         ],
+    ] : ($activeRole === \App\Models\UserRole::LEADER ? [
+        'Mesa' => [
+            ['home', 'Inicio'],
+            ['lideres.index', 'Asignación de trabajos'],
+            ['vista.artic.rev', 'Seguimiento de mesa'],
+        ],
     ] : [
         'Evaluación' => [
             ['home', 'Inicio'],
             ['list.art', 'Bandeja de revisión'],
         ],
-    ]);
+    ]));
 @endphp
 
 <aside class="admin-sidebar" aria-label="Panel de {{ $roleLabel }}">

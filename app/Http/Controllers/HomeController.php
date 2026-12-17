@@ -49,6 +49,10 @@ class HomeController extends Controller
             case UserRole::LEADER:
                 $mesa = Mesa::find($user->mesaForRole($role));
                 $scope->where('id_mesa', $mesa?->id_mesa)->whereNotNull('id_mesa');
+                $title = $request->string('titulo')->trim()->toString();
+                if ($title !== '') {
+                    $scope->where('titulo', 'like', '%' . $title . '%');
+                }
                 break;
             case UserRole::REVIEWER:
                 $mesa = Mesa::find($user->mesaForRole($role));
@@ -68,8 +72,11 @@ class HomeController extends Controller
 
         $counts = (clone $scope)->selectRaw('COALESCE(estado, 0) as estado, COUNT(*) as cantidad')
             ->groupByRaw('COALESCE(estado, 0)')->pluck('cantidad', 'estado');
-        $articleList = (clone $scope)->with(['mesas', 'pago']);
-        $articles = $role === UserRole::ADMIN
+        $articleList = (clone $scope)->with(['mesas', 'pago', 'ultimaCarta']);
+        if ($role === UserRole::LEADER) {
+            $articleList->with('reviewAssignments.userRevis');
+        }
+        $articles = in_array($role, [UserRole::ADMIN, UserRole::LEADER], true)
             ? $articleList->latest('created_at')->orderByDesc('id_articulo')->paginate(15)->withQueryString()
             : $articleList->latest('updated_at')->orderByDesc('id_articulo')->limit(10)->get();
 
@@ -136,6 +143,11 @@ class HomeController extends Controller
 
     private function filterReceivedWorks(Builder $scope, Request $request): Builder
     {
+        $title = $request->input('titulo');
+        if (is_string($title) && trim($title) !== '') {
+            $scope->where('titulo', 'like', '%' . trim($title) . '%');
+        }
+
         $mesa = $request->integer('mesa');
         $period = $request->input('periodo');
         if ($mesa > 0) {
@@ -181,11 +193,8 @@ class HomeController extends Controller
             ->latest()->paginate(25)->withQueryString();
 
         $leadershipMesas = Mesa::orderBy('descripcion')->get();
-        $occupiedLeadership = UserRole::where('role', UserRole::LEADER)->whereNotNull('mesa_id')
-            ->get()->groupBy('mesa_id');
-
         return view('usuarios.lista_usuarios', compact(
-            'filtro_usuarios', 'texto', 'anio', 'verification', 'leadershipMesas', 'occupiedLeadership'
+            'filtro_usuarios', 'texto', 'anio', 'verification', 'leadershipMesas'
         ));
     }
 }

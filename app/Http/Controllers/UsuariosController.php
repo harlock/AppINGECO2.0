@@ -25,8 +25,7 @@ class UsuariosController extends Controller
         $usuariosAsignados = User::forMesaRole(UserRole::LEADER)
             ->join('mesas', 'mesas.id_mesa', '=', 'user_roles.mesa_id')
             ->addSelect('mesas.descripcion')->get();
-        $mesas = Mesa::whereNotIn('id_mesa', DB::table('user_roles')
-            ->where('role', UserRole::LEADER)->whereNotNull('mesa_id')->select('mesa_id'))->get();
+        $mesas = Mesa::orderBy('descripcion')->get();
 
         return view("usuarios.index", compact("usuariosAsignados", "usuariosRegistrados", "mesas"));
     }
@@ -63,11 +62,6 @@ class UsuariosController extends Controller
 
             $mesaId = $validated['mesa'] ?? null;
             $mesa = $mesaId === null ? null : Mesa::lockForUpdate()->findOrFail($mesaId);
-            if ($mesa && $role === UserRole::LEADER) {
-                abort_if(UserRole::where('role', $role)->where('mesa_id', $mesa->id_mesa)
-                    ->where('user_id', '!=', $user->id)->exists(), 422, 'La mesa ya tiene líder.');
-            }
-
             $user->roles()->where('role', $role)->update(['mesa_id' => $mesa?->id_mesa]);
             $after = $user->roles()->pluck('mesa_id', 'role')->all();
             if ($before !== $after) {
@@ -173,12 +167,6 @@ class UsuariosController extends Controller
                 $leadershipMesa = $selectedMesa ? Mesa::lockForUpdate()->find($selectedMesa) : null;
                 if (!$leadershipMesa) {
                     throw ValidationException::withMessages(['leader_mesa' => 'Selecciona una mesa activa para asignar el perfil de liderazgo.']);
-                }
-
-                $occupied = UserRole::where('role', UserRole::LEADER)->where('mesa_id', $leadershipMesa->id_mesa)
-                    ->where('user_id', '!=', $user->id)->exists();
-                if ($occupied) {
-                    throw ValidationException::withMessages(['leader_mesa' => 'La mesa seleccionada ya tiene un líder.']);
                 }
             }
 

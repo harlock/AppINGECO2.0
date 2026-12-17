@@ -321,7 +321,7 @@ class ArticuloController extends Controller
         }
 
         $articulosConPagos = $pagos->pluck('id_articulo')->toArray();
-        $expedientes = Articulo::with('ultimaCarta')->whereKey($Artic->pluck('id_articulo')->unique())
+        $expedientes = Articulo::with(['ultimaCarta', 'pago'])->whereKey($Artic->pluck('id_articulo')->unique())
             ->get()->keyBy('id_articulo');
         $autores = DB::table('articulos')
             ->join('autores_correspondencias', 'autores_correspondencias.id_autor', '=', 'articulos.id_autor')

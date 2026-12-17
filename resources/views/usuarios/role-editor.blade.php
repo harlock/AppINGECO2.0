@@ -39,9 +39,8 @@
                     <select class="form-select" id="{{ $field }}-{{ $user->id }}" name="{{ $field }}" @required($hasRole)>
                         <option value="">Selecciona una mesa</option>
                         @foreach ($leadershipMesas as $mesa)
-                            @php($occupied = $mesaRole === \App\Models\UserRole::LEADER && $occupiedLeadership->get($mesa->id_mesa, collect())->contains(fn ($role) => (int) $role->user_id !== (int) $user->id))
-                            <option value="{{ $mesa->id_mesa }}" @selected((string) $selectedMesa === (string) $mesa->id_mesa) @disabled($occupied)>
-                                {{ $mesa->descripcion }}{{ $occupied ? ' (ya tiene líder)' : '' }}
+                            <option value="{{ $mesa->id_mesa }}" @selected((string) $selectedMesa === (string) $mesa->id_mesa)>
+                                {{ $mesa->descripcion }}
                             </option>
                         @endforeach
                     </select>

@@ -26,6 +26,7 @@ class OperationalWorkflowTest extends TestCase
         $mesa = Mesa::create(['descripcion' => 'Sistemas']);
         $leader = $this->account(UserRole::LEADER, $mesa);
         $reviewer = $this->account(UserRole::REVIEWER, $mesa);
+        $firstReviewer = $this->account(UserRole::REVIEWER, $mesa);
         $accountant = $this->account(UserRole::ACCOUNTANT);
         $admin = $this->account(UserRole::ADMIN);
 
@@ -59,8 +60,17 @@ class OperationalWorkflowTest extends TestCase
         $this->assertDatabaseCount('article_similarity_files', 2);
 
         $this->actingAs($leader)->get(route('lideres.index'))->assertOk()->assertSee($article->titulo);
-        $this->post(route('lideres.store'), ['id_articulo' => $article->id_articulo, 'id' => $reviewer->id])
+        $this->post(route('lideres.store'), ['id_articulo' => $article->id_articulo, 'id' => $firstReviewer->id])
             ->assertRedirect(route('lideres.index'));
+        $assignment = $article->reviewAssignments()->sole();
+        $this->put(route('lideres.reassign', $assignment->id), [
+            'reviewer' => $reviewer->id, 'previous_reviewer' => $firstReviewer->id, 'reason' => 'Prueba de reasignación.',
+        ])->assertRedirect();
+        $this->assertEquals(4, $article->fresh()->estado);
+        $this->assertDatabaseHas('reviewer_reassignments', ['article_id' => $article->id_articulo,
+            'previous_reviewer_id' => $firstReviewer->id, 'new_reviewer_id' => $reviewer->id]);
+        $this->get(route('home', ['titulo' => $article->titulo]))->assertOk()->assertSee($reviewer->name);
+        $this->actingAs($firstReviewer)->get(route('list.art'))->assertOk()->assertDontSee($article->titulo);
         $this->assertTrue((bool) $article->fresh()->archivos_bloqueados);
         $this->actingAs($author)->put(route('enviar_articulo.updateFiles', $article), [
             'articulo' => $this->submission($author, $mesa)['archivo'],
@@ -167,6 +177,9 @@ class OperationalWorkflowTest extends TestCase
         $this->get(route('contadores.downloadFactura2', $article))->assertForbidden();
         $this->actingAs($admin)->get(route('home', ['mesa' => $mesa->id_mesa, 'periodo' => $period->id_periodo]))
             ->assertOk()->assertSee($article->titulo);
+        $this->get(route('home', ['titulo' => $article->titulo]))->assertOk()
+            ->assertSee($article->titulo)->assertSee('Expediente completo. Pago autorizado.');
+        $this->get(route('home', ['titulo' => 'Título que no coincide']))->assertOk()->assertDontSee($article->titulo);
         $this->get(route('home', ['periodo' => 'sin-periodo']))->assertOk()->assertDontSee($article->titulo);
         $this->get(route('art.admin'))->assertOk()->assertSee($article->titulo)
             ->assertSee('Archivos descargables')->assertSee('Dictamen de evaluación')->assertSee('Declaratoria de IA');

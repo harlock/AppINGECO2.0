@@ -65,6 +65,13 @@ class UserProfilesTest extends TestCase
         ])->assertRedirect();
         $this->assertSame($mesa->id_mesa, $user->fresh()->mesaForRole(UserRole::REVIEWER));
         $this->assertSame($otherMesa->id_mesa, $user->fresh()->mesaForRole(UserRole::LEADER));
+        $secondLeader = $this->account(UserRole::AUTHOR);
+        $this->put(route('usuarios.update', $secondLeader), [
+            'roles' => [UserRole::AUTHOR, UserRole::LEADER],
+            'leader_mesa' => $otherMesa->id_mesa,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame($otherMesa->id_mesa, $secondLeader->fresh()->mesaForRole(UserRole::LEADER));
+        $this->assertSame($otherMesa->id_mesa, $user->fresh()->mesaForRole(UserRole::LEADER));
         $this->get(route('usuarios.index'))->assertOk()
             ->assertViewHas('usuariosRegistrados', fn ($pending) => !$pending->contains('id', $user->id))
             ->assertViewHas('usuariosAsignados', fn ($assigned) => $assigned->contains('id', $user->id))

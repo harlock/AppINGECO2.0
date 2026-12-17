@@ -79,6 +79,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 
         Route::get('lideresArticulos', [lideresController::class, 'vistaArtRev'])->name('vista.artic.rev');
         Route::resource("lideres", lideresController::class)->only(['index', 'store']);
+        Route::put('lideres/asignaciones/{id}', [lideresController::class, 'reassign'])->whereNumber('id')->name('lideres.reassign');
         Route::delete('lideres/{id}/delete', [lideresController::class, 'eliminarRevArtic'])->name('rev.artic.delete');
     });
 

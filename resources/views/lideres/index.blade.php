@@ -42,37 +42,62 @@
     {{ $unassigned->appends(['asignaciones' => $assignments->currentPage()])->links() }}
 
     <h2 class="h5 mt-4">Asignaciones vigentes</h2>
-    <div class="table-responsive bg-white border rounded">
-        <table class="table align-middle mb-0">
-            <thead><tr><th>Artículo</th><th>Revisor</th><th>Estado</th><th>Seguimiento</th><th></th></tr></thead>
-            <tbody>
-                @forelse ($assignments as $assignment)
-                    <tr>
-                        <td>{{ $assignment->titulo }}</td>
-                        <td>{{ $assignment->name }} {{ $assignment->ap_paterno }}</td>
-                        <td><x-article-status :state="$assignment->estado" /></td>
-                        <td class="small">
-                            @if ($assignment->assigned_at && $assignment->article_updated_at)
-                                Asignado hace {{ \Illuminate\Support\Carbon::parse($assignment->assigned_at)->diffInDays(now()) }} días<br>
-                                {{ \Illuminate\Support\Carbon::parse($assignment->article_updated_at)->diffInDays(now()) }} días sin cambios
-                            @endif
-                        </td>
-                        <td>
-                            @if (in_array((int) $assignment->estado, [3, 4], true))
-                                <form method="POST" action="{{ route('rev.artic.delete', $assignment->id) }}" onsubmit="return confirm('¿Retirar la asignación?')">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button class="btn btn-sm btn-outline-danger">Retirar</button>
-                                </form>
-                            @endif
-                        </td>
-                    </tr>
-                @empty
-                    <tr><td colspan="5" class="p-3">No hay asignaciones en esta mesa.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
+    @forelse ($assignments as $assignment)
+        <article class="article-panel mb-3 text-break">
+            <h3 class="h6">{{ $assignment->titulo }}</h3>
+            <p class="mb-1">Árbitro <strong>{{ $assignment->name }} {{ $assignment->ap_paterno }}</strong></p>
+            <x-article-status :state="$assignment->estado" />
+            @if ($assignment->assigned_at && $assignment->article_updated_at)
+                <p class="small mt-2">Asignado hace {{ \Illuminate\Support\Carbon::parse($assignment->assigned_at)->diffInDays(now()) }} días ·
+                    {{ \Illuminate\Support\Carbon::parse($assignment->article_updated_at)->diffInDays(now()) }} días sin cambios</p>
+            @endif
+            @if (in_array((int) $assignment->estado, [3, 4], true))
+                @php($alternatives = $reviewers->reject(fn ($reviewer) => in_array((int) $reviewer->id, [(int) $assignment->reviewer_id, (int) $assignment->author_id], true)))
+                <details class="mt-2">
+                    <summary>Reasignar evaluación</summary>
+                    @if ($alternatives->isNotEmpty())
+                        <form method="POST" action="{{ route('lideres.reassign', $assignment->id) }}" class="mt-2">
+                            @csrf
+                            @method('PUT')
+                            <input type="hidden" name="previous_reviewer" value="{{ $assignment->reviewer_id }}">
+                            <label class="w-100">Nuevo Árbitro
+                                <select name="reviewer" class="form-select" required>
+                                    <option value="">Selecciona un Árbitro</option>
+                                    @foreach ($alternatives as $reviewer)
+                                        <option value="{{ $reviewer->id }}">{{ $reviewer->name }} {{ $reviewer->ap_paterno }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="w-100 my-2">Motivo
+                                <textarea name="reason" class="form-control" maxlength="500" required></textarea>
+                            </label>
+                            <button class="btn btn-primary">Guardar reasignación</button>
+                        </form>
+                    @else
+                        <p class="small mt-2">No hay otro Árbitro disponible en esta mesa.</p>
+                    @endif
+                </details>
+                <form method="POST" action="{{ route('rev.artic.delete', $assignment->id) }}" class="mt-2" onsubmit="return confirm('¿Retirar la asignación?')">
+                    @csrf
+                    @method('DELETE')
+                    <button class="btn btn-sm btn-outline-danger">Retirar asignación</button>
+                </form>
+            @endif
+            @if ($history->has($assignment->id_articulo))
+                <details class="mt-2">
+                    <summary>Historial de reasignaciones</summary>
+                    <ul class="small mt-2">
+                        @foreach ($history[$assignment->id_articulo] as $entry)
+                            <li>{{ $entry->created_at }} · {{ $entry->previous_name ?? $entry->previous_reviewer_id }} → {{ $entry->next_name ?? $entry->new_reviewer_id }}
+                                · Registró {{ $entry->leader_name ?? $entry->leader_id }} · {{ $entry->reason }}</li>
+                        @endforeach
+                    </ul>
+                </details>
+            @endif
+        </article>
+    @empty
+        <p class="article-panel">No hay asignaciones en esta mesa.</p>
+    @endforelse
     {{ $assignments->appends(['pendientes' => $unassigned->currentPage()])->links() }}
 </div>
 @endsection

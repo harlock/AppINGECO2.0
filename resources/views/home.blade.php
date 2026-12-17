@@ -12,13 +12,9 @@
     <header class="bg-white border rounded p-4 mb-4">
         <p class="text-muted mb-1">{{ UserRole::LABELS[$role] ?? 'Cuenta' }}@if ($mesa) · {{ $mesa->descripcion }} @endif</p>
         <h1 class="h3 mb-3">Panel de INGECO</h1>
-        @if (!in_array($role, [UserRole::ADMIN, UserRole::REVIEWER, UserRole::AUTHOR], true))
+        @if (!in_array($role, [UserRole::ADMIN, UserRole::REVIEWER, UserRole::AUTHOR, UserRole::LEADER], true))
         <div class="d-flex flex-wrap gap-2">
             @switch($role)
-                @case(UserRole::LEADER)
-                    <a class="btn btn-primary" href="{{ route('lideres.index') }}">Asignar revisores</a>
-                    <a class="btn btn-outline-primary" href="{{ route('vista.artic.rev') }}">Seguimiento de mesa</a>
-                    @break
                 @case(UserRole::ACCOUNTANT)
                     <a class="btn btn-primary" href="{{ route('contadores.index') }}">Revisar pagos pendientes ({{ $pendingPayments }})</a>
                     <a class="btn btn-outline-primary" href="{{ route('contadores.index', 'todos') }}">Consultar pagos</a>
@@ -80,6 +76,10 @@
 
     @if ($role === UserRole::ADMIN)
         <form method="GET" action="{{ route('home') }}" class="row g-2 mb-4">
+            <div class="col-12">
+                <label class="form-label" for="titulo">Buscar por título del trabajo</label>
+                <input class="form-control" type="search" id="titulo" name="titulo" value="{{ request()->string('titulo') }}">
+            </div>
             <div class="col-md">
                 <label class="form-label" for="periodo">Periodo</label>
                 <select class="form-select" id="periodo" name="periodo">
@@ -119,13 +119,16 @@
         </div>
     @endif
 
+    @if ($role === UserRole::LEADER)
+        @include('lideres.trabajos-inicio')
+    @else
     <section aria-labelledby="dashboard-articles-title">
         <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
             <h2 class="h5 mb-0" id="dashboard-articles-title">{{ $role === UserRole::ADMIN ? 'Trabajos recibidos' : 'Expedientes recientes' }}</h2>
             @if ($role === UserRole::ADMIN)
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <p class="bg-light border rounded px-2 py-1 mb-0">Total de trabajos recibidos <strong>{{ $articles->total() }}</strong></p>
-                    <a class="btn btn-outline-primary btn-sm" href="{{ route('received-works.excel', request()->only(['mesa', 'periodo'])) }}">Exportar a Excel</a>
+                    <a class="btn btn-outline-primary btn-sm" href="{{ route('received-works.excel', request()->only(['mesa', 'periodo', 'titulo'])) }}">Exportar a Excel</a>
                 </div>
             @endif
         </div>
@@ -141,7 +144,7 @@
                         @if ($role === UserRole::ADMIN)
                             <th scope="col" class="text-nowrap">Fecha de recepción</th>
                         @endif
-                        <th scope="col">Estado</th>
+                        <th scope="col">{{ $role === UserRole::ADMIN ? 'Proceso y pendiente' : 'Estado' }}</th>
                         <th scope="col">Pago</th>
                         @if ($role === UserRole::ADMIN)
                             <th scope="col">Acción</th>
@@ -159,7 +162,12 @@
                             @if ($role === UserRole::ADMIN)
                                 <td class="text-nowrap" data-label="Fecha de recepción">{{ $article->created_at?->format('d/m/Y') ?? 'Sin fecha' }}</td>
                             @endif
-                            <td data-label="Estado"><x-article-status :state="$article->estado" /></td>
+                            <td data-label="{{ $role === UserRole::ADMIN ? 'Proceso y pendiente' : 'Estado' }}">
+                                <x-article-status :state="$article->estado" />
+                                @if ($role === UserRole::ADMIN)
+                                    @include('administrador.pendiente-trabajo', ['expediente' => $article])
+                                @endif
+                            </td>
                             <td data-label="Pago">{{ $article->pago ? (ComprobantePago::LABELS[$article->pago->estadoActual()] ?? 'Estado sin clasificar') : 'Sin comprobante' }}</td>
                             @if ($role === UserRole::ADMIN)
                                 <td data-label="Acción"><a class="btn btn-sm btn-outline-primary" href="{{ route('article.reopen.edit', $article) }}">Reabrir expediente</a></td>
@@ -178,5 +186,6 @@
             <div class="mt-3">{{ $articles->links() }}</div>
         @endif
     </section>
+    @endif
 </div>
 @endsection

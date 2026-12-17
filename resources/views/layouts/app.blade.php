@@ -41,7 +41,7 @@
 <body class="ingeco-ui">
     @php
         $sidebarLayout = in_array(auth()->user()?->activeRole(), [
-            \App\Models\UserRole::ADMIN, \App\Models\UserRole::REVIEWER, \App\Models\UserRole::AUTHOR,
+            \App\Models\UserRole::ADMIN, \App\Models\UserRole::REVIEWER, \App\Models\UserRole::AUTHOR, \App\Models\UserRole::LEADER,
         ], true);
     @endphp
     @unless ($sidebarLayout)
